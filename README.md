@@ -246,7 +246,11 @@ cd omni-market
 ./gradlew test build --no-daemon
 ```
 
-- **Mod JAR output**: `build/libs/omni_marketplace-1.0.0-beta.1.jar` (bundles `sqlite-jdbc` via Jar-in-Jar)
+- **Live Showcase & UI Preview**: [ignight-dev.github.io/omni-market](https://ignight-dev.github.io/omni-market/)
+- **Prebuilt Beta Release (`v1.0.0-beta.1`)**: [`omni_marketplace-1.0.0-beta.1.jar`](https://github.com/ignight-dev/omni-market/releases/tag/v1.0.0-beta.1) (`14,396,296` bytes, bundles `sqlite-jdbc` via Jar-in-Jar)
+- **SHA-256**: `ad656172cd05e70a857014b66a1e77c8b86e2a52e428be805adc51b1c0a61db4`
+- **VirusTotal Security Analysis**: [View Public Scan Report](https://www.virustotal.com/gui/file/ad656172cd05e70a857014b66a1e77c8b86e2a52e428be805adc51b1c0a61db4?nocache=1)
+- **Mod JAR output (source build)**: `build/libs/omni_marketplace-1.0.0-beta.1.jar`
 - **Unit Test Suite**: `src/test/java/com/omni/marketplace/MarketplaceMechanicsTest.java` (32 JUnit 5 tests covering currency math, GW2 fees, order-book matching, copper conservation, anti-self-trade, emerald vault clamping/caching, trade history, bank row limits, and license resets)
 - **Security Policy**: See [SECURITY.md](SECURITY.md) for the vulnerability disclosure policy and economy threat model.
 

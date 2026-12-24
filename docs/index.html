@@ -79,18 +79,73 @@
           </div>
         </div>
 
-        <figure class="medieval-frame hero-visual">
-          <img src="assets/omni-market-hero.jpg" alt="Isometric obsidian-slate medieval voxel guild trading hall with emerald displays, lantern lighting, coin stacks, and storage chests.">
-          <figcaption class="hero-caption">
+        <aside class="medieval-frame hero-dossier" aria-label="Global Order Book and Build Verification Snapshot">
+          <div class="hero-dossier-head">
+            <span class="hero-dossier-title">
+              <img class="mc-sprite mc-sprite-sm" src="assets/mc/chest.png" alt="Trading Post">
+              <span>GLOBAL ORDER BOOK SNAPSHOT</span>
+            </span>
+            <span class="mono hero-version-tag">NeoForge 1.21.1</span>
+          </div>
+
+          <div class="hero-ticker">
+            <a href="#simulator" class="hero-ticker-row">
+              <span class="ticker-item">
+                <span class="mc-item-slot"><img class="mc-sprite mc-sprite-sm" src="assets/mc/diamond.png" alt=""></span>
+                <span>Diamond</span>
+              </span>
+              <span class="mono ticker-price"><span class="c-copper">5s</span> Ask</span>
+              <span class="mono ticker-bid"><span class="c-gold">4s 50c</span> Bid</span>
+            </a>
+
+            <a href="#simulator" class="hero-ticker-row">
+              <span class="ticker-item">
+                <span class="mc-item-slot"><img class="mc-sprite mc-sprite-sm" src="assets/mc/netherite_scrap.png" alt=""></span>
+                <span>Netherite Scrap</span>
+              </span>
+              <span class="mono ticker-price"><span class="c-copper">32s</span> Ask</span>
+              <span class="mono ticker-bid"><span class="c-gold">28s 50c</span> Bid</span>
+            </a>
+
+            <a href="#simulator" class="hero-ticker-row">
+              <span class="ticker-item">
+                <span class="mc-item-slot"><span class="mc-glint-wrap"><img class="mc-sprite mc-sprite-sm" src="assets/mc/diamond_sword.png" alt=""></span></span>
+                <span>Diamond Sword</span>
+              </span>
+              <span class="mono ticker-price"><span class="c-copper">12s 50c</span> Ask</span>
+              <span class="mono ticker-bid"><span class="c-gold">10s 20c</span> Bid</span>
+            </a>
+
+            <a href="#simulator" class="hero-ticker-row">
+              <span class="ticker-item">
+                <span class="mc-item-slot"><img class="mc-sprite mc-sprite-sm" src="assets/mc/emerald.png" alt=""></span>
+                <span>Coin Exchange Mint</span>
+              </span>
+              <span class="mono ticker-price"><span class="c-emerald">1 Em = 1s</span></span>
+              <span class="mono ticker-bid"><span class="c-silver">0% Fee</span></span>
+            </a>
+          </div>
+
+          <div class="hero-verify-bar">
+            <div class="hero-verify-meta">
+              <img class="mc-sprite mc-sprite-sm" src="assets/mc/paper.png" alt="">
+              <span>SHA-256: <code class="mono">ad656172…a61db4</code></span>
+            </div>
+            <a id="hero-virustotal-link" class="hero-vt-link" href="https://www.virustotal.com/gui/file/ad656172cd05e70a857014b66a1e77c8b86e2a52e428be805adc51b1c0a61db4?nocache=1" target="_blank" rel="noopener noreferrer">
+              VirusTotal Scan ↗
+            </a>
+          </div>
+
+          <div class="hero-caption">
             <span>Theme: <code class="mono">MarketTheme.java</code></span>
             <span class="currency-legend">
               <span class="c-gold">● Gold</span>
               <span class="c-silver">● Silver</span>
               <span class="c-copper">● Copper</span>
-              <span class="c-emerald">❇ Emerald</span>
+              <span class="c-emerald">◆ Emerald</span>
             </span>
-          </figcaption>
-        </figure>
+          </div>
+        </aside>
       </div>
     </section>
 
@@ -491,7 +546,13 @@
               <a id="footer-download-sha" class="btn" href="https://github.com/ignight-dev/omni-market/releases/download/v1.0.0-beta.1/omni_marketplace-1.0.0-beta.1.jar.sha256">
                 .sha256 File
               </a>
+              <a id="footer-virustotal-btn" class="btn btn-amber" href="https://www.virustotal.com/gui/file/ad656172cd05e70a857014b66a1e77c8b86e2a52e428be805adc51b1c0a61db4?nocache=1" target="_blank" rel="noopener noreferrer">
+                VirusTotal Analysis
+              </a>
             </div>
+            <p class="vt-note">
+              Independent security check: verify the exact <code class="mono">omni_marketplace-1.0.0-beta.1.jar</code> digest on <a href="https://www.virustotal.com/gui/file/ad656172cd05e70a857014b66a1e77c8b86e2a52e428be805adc51b1c0a61db4?nocache=1" target="_blank" rel="noopener noreferrer">VirusTotal (SHA-256 matched)</a> before adding to your server or client.
+            </p>
           </div>
 
           <div class="install-steps">
@@ -514,6 +575,7 @@
       <div class="footer-links">
         <a href="https://github.com/ignight-dev/omni-market" target="_blank" rel="noopener noreferrer">Repository</a>
         <a href="https://github.com/ignight-dev/omni-market/releases/tag/v1.0.0-beta.1" target="_blank" rel="noopener noreferrer">Beta Release</a>
+        <a href="https://www.virustotal.com/gui/file/ad656172cd05e70a857014b66a1e77c8b86e2a52e428be805adc51b1c0a61db4?nocache=1" target="_blank" rel="noopener noreferrer">VirusTotal Scan</a>
         <a href="https://github.com/ignight-dev/omni-market/blob/main/README.md" target="_blank" rel="noopener noreferrer">README</a>
         <a href="https://github.com/ignight-dev/omni-market/blob/main/SECURITY.md" target="_blank" rel="noopener noreferrer">Security Policy</a>
       </div>
