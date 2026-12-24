@@ -3,9 +3,10 @@
 [![Minecraft NeoForge](https://img.shields.io/badge/Minecraft-NeoForge%201.21.1-orange.svg)](https://neoforged.net/)
 [![Java](https://img.shields.io/badge/Java-21-blue.svg)](https://www.oracle.com/java/)
 [![Engine](https://img.shields.io/badge/Database-SQLite%20WAL-success.svg)](https://www.sqlite.org/)
-[![Status](https://img.shields.io/badge/Status-Production%20Ready-brightgreen.svg)]()
+[![Tests](https://img.shields.io/badge/Tests-32%20Passing-brightgreen.svg)]()
+[![License](https://img.shields.io/badge/License-MIT-lightgrey.svg)]()
 
-> A state-of-the-art, **Guild Wars 2 inspired MMO Trading Post** built for Minecraft NeoForge 1.21.1. Features order-book matching, instant transactions, persistent offline collection vaults, consumable merchant licenses, personal banking vaults, and an embedded zero-latency SQLite database engine.
+> A **Guild Wars 2 inspired MMO Trading Post** built for **Minecraft NeoForge 1.21.1**. Features an asynchronous order-book matching engine, modular in-game Trading Post GUI with live depth and analytics, persistent offline Collection Vaults, consumable Imperial Merchant Licenses, expandable Personal Banker Vaults, a virtual Emerald Pouch HUD, and an atomic SQLite WAL backend.
 
 ---
 
@@ -14,15 +15,18 @@
 - [Overview](#-overview)
 - [Key Features](#-key-features)
   - [1. Order-Book Market Economy](#1-order-book-market-economy)
-  - [2. Physical Merchant System](#2-physical-merchant-system)
-  - [3. Consumable Imperial Merchant License](#3-consumable-imperial-merchant-license)
-  - [4. Imperial Banker & Personal Vault](#4-imperial-banker--personal-vault)
-  - [5. Virtual Emerald Counter & HUD](#5-virtual-emerald-counter--hud)
-  - [6. High-Performance SQLite Backend](#6-high-performance-sqlite-backend)
+  - [2. Modular Trading Post Interface](#2-modular-trading-post-interface)
+  - [3. Physical Merchant System & Proximity Security](#3-physical-merchant-system--proximity-security)
+  - [4. Consumable Imperial Merchant License](#4-consumable-imperial-merchant-license)
+  - [5. Imperial Banker & Personal Vault](#5-imperial-banker--personal-vault)
+  - [6. Virtual Emerald Counter & HUD](#6-virtual-emerald-counter--hud)
+  - [7. High-Performance SQLite Backend](#7-high-performance-sqlite-backend)
 - [Commands Guide](#-commands-guide)
   - [Player Commands](#player-commands)
-  - [Administrator Commands](#administrator-commands-permission-level-2)
-- [Current Roadmap](#-current-roadmap)
+  - [Administrator Commands](#administrator-commands)
+- [Configuration](#-configuration)
+- [Architecture](#-architecture)
+- [Roadmap](#-roadmap)
 - [Installation & Building](#-installation--building)
 - [License & Credits](#-license--credits)
 
@@ -30,174 +34,225 @@
 
 ## ❖ Overview
 
-Standard Minecraft chest shops and auction houses suffer from chunk loading issues, offline player limitations, and cluttered auction screens. **Omni Marketplace** reimagines trading by implementing an asynchronous **MMO-grade Order Book**:
-- **Buyers** place bids (Buy Orders) declaring what they want to pay.
-- **Sellers** post listings (Sell Asks) declaring what they want to receive.
-- When buy and sell prices intersect, orders match **instantly**—even if both players are on opposite sides of the world or offline!
-- Goods and revenue are delivered directly to the player's secure **Collection Vault**, ready for withdrawal at any Trading Post Merchant.
+Standard Minecraft chest shops and auction houses suffer from chunk-loading limits, online-only trades, and cluttered menus. **Omni Marketplace** replaces them with an asynchronous **MMO-grade Order Book**:
+
+- **Buyers** post Buy Orders (Bids) specifying the unit price they are willing to pay, or **Instant Buy** directly from the lowest existing Ask listings.
+- **Sellers** post Sell Listings (Asks) or **Instant Sell** directly into the highest matching Buy Orders.
+- **Price-Time Priority Matching**: When bids and asks cross, orders match automatically—even if traders are across dimensions or offline—and automatically refund buyer price improvements.
+- **Currency & Fees**:
+  - `100 Copper (c)` = `1 Silver (s)` | `100 Silver (s)` = `1 Gold (g)` (`10,000c`)
+  - **5% Listing Fee** (non-refundable, minimum `1c`) when placing a sell listing
+  - **10% Exchange Fee** deducted on completed sales
+  - **0% Coin Exchange Fee** when minting or withdrawing Emeralds (`1 Emerald = 1s / 100c`, `1 Emerald Block = 9s / 900c`)
 
 ---
 
 ## ✦ Key Features
 
 ### 1. Order-Book Market Economy
-- **Instant Buy & Instant Sell**: Sell immediately to the highest existing buy order or purchase immediately from the cheapest sell listing.
-- **Custom Price Setting**: Fine-tune listing prices with micro-step increments (+5 copper per click) or hold to ramp by +50 copper per second.
-- **10% Guild Escrow Fee**: Prevents market spam and simulates a realistic trading economy.
-- **Full NBT & Component Preservation**: Enchants, durability, custom names, and potion effects are 100% preserved during storage and delivery.
-- **Delivery Collection Vault**: Never miss a sale. Bought items and revenue wait safely in your personal vault.
+- **Multi-Tier Instant Buy & Sell**: Fills across multiple price levels in the order book with exact live cost/net-payout previews before execution.
+- **Full NBT & Component Preservation**: Enchantments, custom names, potion data, trims, and component metadata are serialized and preserved from listing to vault pickup.
+- **Special & Restricted Item Rules**: Emeralds cannot be listed on the open market (handled by Coin Exchange); configured endgame/special items require player discovery before buy orders can be placed; damaged gear cannot be instant-sold into unverified buy orders.
+- **Anti-Wash-Trade & Escrow Safety**: Self-matching is blocked, buy-order escrow is held securely until filled or cancelled (`100%` refund on cancel), and item IDs are validated server-side against target buy orders.
 
-### 2. Physical Merchant System
-To protect multiplayer immersion, remote marketplace browsing is restricted by default. Players interact with dedicated NPCs:
-- **Trading Post Merchant**: Browse orders, place listings, instant buy/sell, and withdraw goods from your Collection Vault.
-- **Grand Merchant Master**: Purchase the **Imperial Merchant License** deed (64 Emerald Blocks) and **Trader's Dispatch Books**.
-- **Imperial Banker**: Access your secure bank storage, unlock additional storage rows, incinerate unwanted items, and deposit reserve emeralds.
-- **Trader's Dispatch Book (Transceiver)**: Summon a temporary express Trading Post Merchant in the wild for 10 minutes.
+### 2. Modular Trading Post Interface
+The Trading Post UI (`MarketplaceScreen`) features a framed medieval aesthetic across four dedicated tabs and an interactive Trade Modal:
 
-### 3. Consumable Imperial Merchant License
-- **Deed Activation**: The license is obtained as a soulbound deed from the Grand Merchant Master or an administrator.
-- **Right-Click Consumable**: Consuming the deed permanently registers your merchant status in the guild archives (`is_licensed = 1`).
-- **Zero Inventory Waste**: Once consumed, the item disappears permanently—no perpetual inventory slot taken!
-- **Drop & Transfer Protection**: While physical, the deed cannot be dropped onto the ground, gifted, or placed into external chests. Attempting to drop it safely returns it directly to your hotbar.
+- **⚔ Market Catalog (`BrowseTabView`)**:
+  - Category & sub-category rail with persistent per-player **Watchlist (`★`)** filtering.
+  - Debounced search bar with quick clear (`✕`) and keyboard `Enter` refresh.
+  - **6 Sort Modes** (`Activity`, `Ask ↑`, `Ask ↓`, `Bid ↓`, `Supply`, `A–Z`), **Active Only** toggle, and server-accurate page counts.
+- **✦ Merchant's Bag (`SellTabView`)**:
+  - Interactive 36-slot inventory + hotbar view with a live **Bag Inspector** showing total matching component counts across stacks.
+  - Visual frames and toast feedback for currency items and soulbound licenses.
+- **❖ Guild Ledgers (`LedgersTabView`)**:
+  - **Active Orders**: Track and cancel your open Sell Contracts and Buy Orders (with live escrow summary).
+  - **Collection Vault**: View waiting delivered items (newest first) and pending coins with one-click **Take All** or single claim.
+  - **Trade History**: Chronological execution log showing buys/sells, counterparty names, unit prices, quantities, and exchange fees.
+- **⚖ Coin Exchange (`ExchangeTabView`)**:
+  - Live strip displaying Purse coins, Pocket Emeralds (`0–999`), and Inventory Bag emeralds.
+  - One-click **Deposit** (`1`, `1 Block`, `64`, `Deposit All Pocket + Bag`) and **Withdraw** (`1`, `1 Block`, `64`, `Fill Pocket to 999`).
+- **Interactive Trade Modal (`TradeModal`)**:
+  - Live **Order Book Depth** (top Asks & Bids with NBT hover tooltips) and **24h Market Analytics**.
+  - Quick quantity presets (`1`, `16`, `64`, `Max`), suggested price presets, `-1s` / `-5c` / `+5c` / `+1s` controls with hold-to-repeat (`+50c/s` after 3s), `Tab` field navigation, `Up`/`Down` micro-adjustments, inline balance/inventory validation, and in-GUI toast notifications (`MarketFeedbackS2C`).
 
-### 4. Imperial Banker & Personal Vault
-- **Expandable Storage**: Starts with 2 rows (18 slots) and expands up to 6 rows (54 slots) by purchasing upgrades with emeralds/gems:
-  - Row 3: `300 Emeralds`
-  - Row 4: `500 Emeralds`
-  - Row 5: `700 Emeralds`
-  - Row 6: `999 Emeralds`
-- **Permanent Incinerator (Trash)**: Safely destroy unwanted items with a confirmation dialogue to prevent accidental losses.
-- **Imperial Emerald Reserve**: Dedicated high-capacity vault storing up to **9,999,999 Emeralds** outside your regular inventory.
+### 3. Physical Merchant System & Proximity Security
+To preserve multiplayer immersion and prevent remote exploits, marketplace GUIs and commands require nearby NPC access (within `6.0`–`8.0` blocks) or Operator permissions (Level 2+):
 
-### 5. Virtual Emerald Counter & HUD
-- **Auto-Absorption**: Physical emeralds picked up in the world automatically absorb into your virtual pocket counter (up to 999 emeralds).
-- **Physical Overflow**: Emeralds collected beyond the 999 cap overflow naturally into your inventory as physical items.
-- **Dynamic HUD Display**: An in-game HUD displays your current pocket balance in real time.
-- **Physical Emerald Withdrawal**:
-  - Click the emerald HUD icon or press <kbd>Z</kbd> to drop 1 physical emerald to the ground.
-  - <kbd>Shift</kbd> + click to drop a full stack of 64 physical emeralds.
+- **Trading Post Merchant**: Opens the full Trading Post catalog, bag selling, ledgers, and coin exchange.
+- **Grand Merchant Master** (`MerchantMasterScreen`):
+  - Shows live spendable emeralds (Pocket + Bag) with a hover wealth breakdown (including Bank Vault Reserve).
+  - **Imperial Merchant License** (`576 Emeralds` / 64 Blocks) — or **✦ Activate Deed** directly when holding an unconsumed deed.
+  - **Trader's Dispatch Book** (`200 Emeralds` / 22 Blocks + 2) — summons a temporary Trading Post Merchant in the wild for 10 minutes.
+  - **Imperial Vault Expansion** — expands Personal Bank Vault capacity up to 6 rows (`54` slots).
+- **Imperial Banker**: Opens your expanded Personal Bank Vault alongside the Vault Services sidebar.
 
-### 6. High-Performance SQLite Backend
-- **WAL Mode (Write-Ahead Logging)**: High-concurrency database operations without server hitching.
-- **Crash Resilient**: Transactions and balances are atomic and survive server restarts or crashes.
-- Stored under `<world>/data/omni_marketplace.db`.
+### 4. Consumable Imperial Merchant License
+- **Deed Activation**: Purchased as a soulbound deed from the Grand Merchant Master (or granted by an admin) and consumed via right-click or the Master screen's **✦ Activate Deed** button (`is_licensed = 1`).
+- **Zero Permanent Slot Cost**: Consuming the deed permanently unlocks selling privileges on your account without occupying inventory space.
+- **Soulbound Protection**: Unconsumed deeds cannot be dropped, placed into external containers, or destroyed in the Bank Incinerator; client state stays synchronized via `SyncAccountS2C` / `OpenMarketplaceS2C`.
+
+### 5. Imperial Banker & Personal Vault
+- **Expandable Storage**: Starts at **2 rows (18 slots)** and upgrades permanently up to **6 rows (54 slots)**:
+  - Row 3: `300 Emeralds` (33 Blocks + 3)
+  - Row 4: `500 Emeralds` (55 Blocks + 5)
+  - Row 5: `700 Emeralds` (77 Blocks + 7)
+  - Row 6: `999 Emeralds` (111 Blocks)
+- **Vault Services Sidebar (`BankVaultOverlay`)**:
+  - **Imperial Emerald Reserve**: Stores up to **`9,999,999` Emeralds** safely outside your inventory with `+ Deposit All`, `-64`, and `Fill` actions.
+  - **Two-Step Safe Incinerator**: Requires picking up an item, arming the incinerator (5-second window with item preview and **Cancel** button), and clicking again to confirm destruction. Refuses soulbound Imperial Merchant Licenses.
+- **Session Enforcement**: `BankMenu.stillValid` validates banker proximity (`<= 8.0` blocks) or Operator permissions every tick the container is open.
+
+### 6. Virtual Emerald Counter & HUD
+- **Auto-Absorption & Overflow**: Physical emeralds picked up absorb into your virtual Pocket Pouch (up to **`999` Emeralds**); excess emeralds remain in your inventory cleanly.
+- **Accurate HUD & Tooltip (`EmeraldPouchOverlay`)**: Displays your true `pocketEmeralds` count (`0–999`), adds a subtle cyan corner badge when inventory overflow emeralds are present, and shows a detailed Pocket + Inventory Overflow breakdown on hover inside container/chat screens.
+- **Physical Withdrawal**:
+  - Press <kbd>Z</kbd> (`Drop Pocket Emerald`) anytime, or click the HUD counter inside container/chat screens to drop `1` physical emerald.
+  - <kbd>Shift</kbd> + Click the HUD counter to drop `64` physical emeralds.
+
+### 7. High-Performance SQLite Backend
+- **WAL Mode + Atomic Transactions**: Embedded SQLite database (`<world>/data/omni_marketplace.db`) running in Write-Ahead Logging mode with `ReentrantLock`-guarded nested transactions (`inTransaction(...)`) so coin debits, vault deliveries, and order fills never partially commit.
+- **Read-Through Memory Caching**: Player license status, pocket emeralds, and vault emeralds are cached in concurrent maps with automatic write invalidation and logout cleanup, paired with fast in-memory inventory checks to eliminate idle per-tick SQLite overhead.
 
 ---
 
 ## ❖ Commands Guide
 
+> Aliases: `/market`, `/marketplace`, `/tradingpost`, and `/omni market` all map to the same command tree.
+
 ### Player Commands
 
 | Command | Aliases | Description |
 | :--- | :--- | :--- |
-| `/market` | `/market balance`, `/market check` | Displays your current purse balance and vault status. |
-| `/market open` | — | Opens the market GUI (requires proximity to a merchant or OP bypass). |
-| `/market vault` | `/market claim` | Claims pending vault items and coins (requires merchant proximity or OP bypass). |
+| `/market` | `/market balance`, `/market check` | Displays your purse copper balance and Collection Vault item/coin totals. |
+| `/market open` | — | Opens the Trading Post GUI (requires nearby merchant or OP permission Level 2+). |
+| `/market vault` | `/market claim` | Claims waiting Collection Vault items and coins (requires nearby merchant or OP permission Level 2+). |
 
-> *Note: `/marketplace`, `/tradingpost`, and `/omni market` can be used interchangeably.*
+### Administrator Commands
 
----
+Requires permission level `2+` (`/market admin ...`):
 
-### Administrator Commands (Permission Level 2+)
-
-All admin commands are accessible via `/market admin`, `/marketplace admin`, `/tradingpost admin`, or `/omni market admin`:
-
-#### NPC Spawning
 ```bash
-/market admin spawn merchant    # Spawns a permanent Trading Post Merchant
-/market admin spawn master      # Spawns a permanent Grand Merchant Master
-/market admin spawn banker      # Spawns a permanent Imperial Banker
-```
+# NPC Spawning (also supports legacy spawn_merchant, spawn_master, spawn_banker)
+/market admin spawn merchant                # Spawns a permanent Trading Post Merchant
+/market admin spawn master                  # Spawns a permanent Grand Merchant Master
+/market admin spawn banker                  # Spawns a permanent Imperial Banker
 
-#### Items & Remote Access
-```bash
-/market admin open                         # Force-opens the Trading Post GUI remotely
-/market admin give <player> [amount]       # Gives Trader's Dispatch Books (1-64)
-/market admin give_license [player]        # Grants an Imperial Merchant License deed
-```
+# Remote Access & Item Grants
+/market admin open                          # Force-opens the Trading Post GUI remotely
+/market admin give <player> [1-64]          # Grants Trader's Dispatch Books
+/market admin give_license [players]        # Grants an Imperial Merchant License deed
 
-#### Merchant License Management
-```bash
-/market admin reset_license                # Revokes & resets license for the executing admin
-/market admin reset_license <player>       # Revokes license for a target player or selector (@a, @p)
-/market admin reset_license all            # Revokes licenses for ALL accounts and clears active players
-/market admin reset_license name <name>    # Revokes license for an offline player account by name
+# Merchant License Management
+/market admin reset_license                 # Revokes & strips license for the executing admin
+/market admin reset_license <targets>       # Revokes & strips license for target players (@a, @p, etc.)
+/market admin reset_license name <name>     # Revokes license for an offline/named account
+/market admin reset_license all             # Revokes licenses across ALL database accounts & online players
 ```
 
 ---
 
-## ✦ Current Roadmap
+## ❖ Configuration
 
-### Phase 1: Core Foundation ✅
-- [x] Full Order-Book matching engine (Sell Asks & Buy Orders).
-- [x] Guild Vault collection delivery system.
-- [x] Multi-tier currency conversion (Gold, Silver, Copper).
-- [x] SQLite WAL database integration.
-- [x] Physical NPC merchants & express dispatch books.
-
-### Phase 2: Banking, Currency & Usability ✅
-- [x] Personal Banker GUI with expandable 6-row storage.
-- [x] Incinerator / Trash system with confirmation.
-- [x] Imperial Emerald Reserve (up to 9,999,999 emeralds).
-- [x] Virtual pocket emerald counter (max 999) with hotbar HUD.
-- [x] Drop keybind (<kbd>Z</kbd>) and HUD click controls.
-- [x] Consumable Imperial Merchant License with drop loss fix.
-- [x] Comprehensive administrator license reset & revocation suite.
-
-### Phase 3: Market Intelligence & Analytics ✅
-- [x] Historical price analytics (24h volume, trading range, last traded price) displayed in Trade Dialog.
-- [x] Discord Webhook integration for high-value sales with rich embeds and server-wide announcements.
-- [x] Watchlist / Favorites system (`★` quick filter, persistent per-player in SQLite, clickable star in catalog rows).
-- [x] Pixel-perfect visual GUI aesthetic audit (symmetrical frames, exact column padding, zero text clipping or box overlap).
-- [ ] Category-based tax configuration per world or dimension.
-
----
-
-## ❖ Configuration (`config/omni_marketplace.json`)
-
-On server launch, Omni Marketplace creates a configuration file at `config/omni_marketplace.json`:
+On startup, Omni Marketplace generates `config/omni_marketplace.json` inside the game directory:
 
 ```json
 {
+  "// Note": "Omni Marketplace Server & Market Intelligence Configuration",
   "webhookUrl": "",
   "enableDiscordWebhook": false,
   "enableInGameBroadcasts": true,
-  "minBroadcastValueCopper": 100000
+  "minBroadcastValueCopper": 10000,
+  "serverName": "Imperial Realm"
 }
 ```
 
-- **`webhookUrl`**: The Discord Webhook URL for transaction notifications.
-- **`enableDiscordWebhook`**: Enables or disables asynchronous Discord webhook dispatch.
-- **`enableInGameBroadcasts`**: Broadcasts royal announcements across the server for legendary trades.
-- **`minBroadcastValueCopper`**: Minimum trade value required to trigger alerts (e.g. `100000` = 10 Gold).
+- **`webhookUrl`**: Discord Webhook endpoint used for asynchronous trade notifications.
+- **`enableDiscordWebhook`**: Toggles rich Discord embed broadcasts for qualifying trades.
+- **`enableInGameBroadcasts`**: Toggles server-wide chat announcements for high-value trades.
+- **`minBroadcastValueCopper`**: Minimum trade value in copper to trigger broadcasts (default `10000` = `1 Gold`).
+- **`serverName`**: Realm display name included in Discord webhook embeds.
 
 ---
 
-### Phase 4: Network & Cross-Server Sync 📋 (Planned)
-- [ ] Optional Redis / MySQL backend for BungeeCord / Velocity networks.
-- [ ] Cross-server global marketplace synchronization.
-- [ ] Web-based market dashboard for viewing live orders outside Minecraft.
+## ❖ Architecture
+
+```text
+src/main/java/com/omni/marketplace/
+├── OmniMarketplace.java               # Mod bootstrap, lifecycle hooks, optimized emerald pickup tick
+├── bank/BankMenu.java                 # Personal bank container menu with proximity validation
+├── catalog/                           # Category hierarchy, item catalog search/sort, dynamic pricing engine
+├── client/
+│   ├── ClientModEvents.java           # Entity renderers & keybind registration (Z = Drop Emerald)
+│   ├── gui/                           # MarketTheme, EmeraldPouchOverlay & BankVaultOverlay
+│   ├── gui/view/                      # Modular Trading Post views (Browse, Sell, Ledgers, Exchange, TradeModal)
+│   ├── gui/widget/                    # CustomButton, CustomTabButton & CategoryRail
+│   └── screen/                        # MarketplaceScreen coordinator & MerchantMasterScreen
+├── command/MarketplaceCommands.java   # Unified player & admin Brigadier command tree
+├── config/MarketConfig.java           # JSON config persistence (Discord webhook & broadcast rules)
+├── db/
+│   ├── DatabaseManager.java           # Thread-safe SQLite WAL engine, atomic transactions, caches & analytics
+│   └── model/MarketModels.java        # Listing, BuyOrder, VaultItem, AccountSummary & TradeHistory DTOs
+├── entity/                            # TradingPostMerchant, MerchantMaster, and Banker NPCs
+├── item/                              # Trader's Dispatch Book & soulbound Imperial Merchant License
+├── network/                           # C2S/S2C NeoForge payloads, ClientPayloadHandler & ServerPayloadHandler
+├── registry/ModRegistry.java          # Deferred registration of items, entities, menus & creative tabs
+└── util/                              # CurrencyUtils, EmeraldHelper, LicenseHelper, ItemSerializer, DiscordWebhookHelper
+```
+
+---
+
+## ❖ Roadmap
+
+### Phase 1: Core Order-Book Foundation ✅
+- [x] Guild Wars 2 style order-book matching engine (Bids, Asks, price-time priority, automatic refunds)
+- [x] Collection Vault delivery system with full component/NBT preservation
+- [x] Multi-tier currency (`Gold` / `Silver` / `Copper`) and SQLite WAL persistence
+- [x] Trading Post Merchant NPC and temporary Trader's Dispatch Book
+
+### Phase 2: Banking, Currency & License Progression ✅
+- [x] Imperial Banker NPC with expandable 2-to-6-row Personal Bank Vault
+- [x] Imperial Emerald Reserve (`9,999,999` cap) & virtual Pocket Emerald Counter (`999` cap)
+- [x] Hotbar Emerald Pouch HUD + <kbd>Z</kbd> drop keybind & `Shift+Click` stack drop
+- [x] Consumable soulbound Imperial Merchant License & full admin license management suite
+
+### Phase 3: Market Intelligence, UX Overhaul & Hardening ✅
+- [x] Watchlist / Favorites (`★`), 24h market analytics, and Discord webhook trade alerts
+- [x] Modularized Trading Post views with search debounce, 6 sort modes, Active-Only filter, and pagination
+- [x] Guild Ledgers UI with Active Orders, Collection Vault items, Trade History, and in-GUI toast feedback
+- [x] Safe two-step incinerator confirmation, unified Trade Modal geometry, and direct Master Deed activation
+- [x] Atomic SQLite transactions, read-through caching, server-side proximity/item-ID checks, and 32 unit tests
+- [ ] Per-dimension or per-category configurable tax overrides
+
+### Phase 4: Multi-Server Network Sync 📋 (Planned)
+- [ ] Optional Redis / PostgreSQL / MySQL shared storage driver for proxy networks
+- [ ] Cross-server order-book synchronization
+- [ ] Read-only external web dashboard for live market depth
 
 ---
 
 ## ❖ Installation & Building
 
 ### Requirements
-- **Minecraft**: 1.21.1
-- **Mod Loader**: NeoForge `21.1.x`
-- **Java**: 21+
+- **Minecraft**: `1.21.1`
+- **NeoForge**: `21.1.117+`
+- **Java**: `21+`
 
-### Building From Source
+### Build & Run Tests From Source
+
 ```bash
 git clone https://github.com/ignight-dev/omni-market.git
 cd omni-market
-./gradlew build
+./gradlew test build --no-daemon
 ```
-The compiled mod JAR will be located in `build/libs/omni_marketplace-1.0.0.jar`.
+
+- **Mod JAR output**: `build/libs/omni_marketplace-1.0.0.jar` (bundles `sqlite-jdbc` via Jar-in-Jar)
+- **Unit Test Suite**: `src/test/java/com/omni/marketplace/MarketplaceMechanicsTest.java` (32 JUnit 5 tests covering currency math, GW2 fees, order-book matching, copper conservation, anti-self-trade, emerald vault clamping/caching, trade history, bank row limits, and license resets)
+- **Security Policy**: See [SECURITY.md](SECURITY.md) for the vulnerability disclosure policy and economy threat model.
 
 ---
 
 ## ❖ License & Credits
 
-Developed with ❤️ for the Minecraft community. Inspired by the **Guild Wars 2 Trading Post** economy.
-Distributed under the MIT License.
+Developed for the Minecraft NeoForge community and inspired by the **Guild Wars 2 Trading Post** economy.  
+Distributed under the **MIT License**.
