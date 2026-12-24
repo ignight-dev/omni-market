@@ -246,7 +246,7 @@ cd omni-market
 ./gradlew test build --no-daemon
 ```
 
-- **Mod JAR output**: `build/libs/omni_marketplace-1.0.0.jar` (bundles `sqlite-jdbc` via Jar-in-Jar)
+- **Mod JAR output**: `build/libs/omni_marketplace-1.0.0-beta.1.jar` (bundles `sqlite-jdbc` via Jar-in-Jar)
 - **Unit Test Suite**: `src/test/java/com/omni/marketplace/MarketplaceMechanicsTest.java` (32 JUnit 5 tests covering currency math, GW2 fees, order-book matching, copper conservation, anti-self-trade, emerald vault clamping/caching, trade history, bank row limits, and license resets)
 - **Security Policy**: See [SECURITY.md](SECURITY.md) for the vulnerability disclosure policy and economy threat model.
 
