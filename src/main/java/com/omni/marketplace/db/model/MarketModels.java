@@ -51,4 +51,15 @@ public class MarketModels {
         int vaultItemCount,
         long vaultCopperAmount
     ) {}
+
+    public record TradeHistoryRecord(
+        long id,
+        String itemId,
+        long priceCopper,
+        int quantity,
+        long feeCopper,
+        boolean isBuy,
+        String counterpartyName,
+        String timestamp
+    ) {}
 }

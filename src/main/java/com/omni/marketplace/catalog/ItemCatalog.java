@@ -15,12 +15,20 @@ import java.util.*;
 
 public class ItemCatalog {
 
+    public record SearchResult(List<CatalogEntry> entries, int totalMatches) {}
+
     public static List<CatalogEntry> searchItems(String query, String categoryStr, String subCategoryStr, int page, int pageSize) {
         return searchItems(null, query, categoryStr, subCategoryStr, page, pageSize);
     }
 
     public static List<CatalogEntry> searchItems(UUID playerUuid, String query, String categoryStr, String subCategoryStr, int page, int pageSize) {
+        return searchCatalog(playerUuid, query, categoryStr, subCategoryStr, "activity", false, page, pageSize).entries();
+    }
+
+    public static SearchResult searchCatalog(UUID playerUuid, String query, String categoryStr, String subCategoryStr,
+                                             String sortBy, boolean activeOnly, int page, int pageSize) {
         String cleanQuery = (query == null) ? "" : query.trim().toLowerCase();
+        String cleanSort = (sortBy == null) ? "activity" : sortBy.trim().toLowerCase();
 
         MainCategory selectedMain = MainCategory.ALL;
         if (categoryStr != null && !categoryStr.isBlank()) {
@@ -77,53 +85,84 @@ public class ItemCatalog {
                 continue;
             }
 
-            // Query text filter
-            if (!cleanQuery.isEmpty()) {
-                String displayName = item.getDescription().getString().toLowerCase();
-                String path = loc.getPath().toLowerCase();
-                if (!displayName.contains(cleanQuery) && !path.contains(cleanQuery) && !itemId.contains(cleanQuery)) {
-                    continue;
-                }
-            }
-
             DatabaseManager.ItemMarketStats stats = statsMap.get(itemId);
             long lowestSell = stats != null ? stats.lowestSell() : 0L;
             long highestBuy = stats != null ? stats.highestBuy() : 0L;
             int supply = stats != null ? stats.supply() : 0;
             int demand = stats != null ? stats.demand() : 0;
 
+            if (activeOnly && selectedMain != MainCategory.FAVORITES && supply <= 0 && demand <= 0) {
+                continue;
+            }
+
+            String displayName = item.getDescription().getString();
+            if (!cleanQuery.isEmpty()) {
+                String lowerName = displayName.toLowerCase();
+                String path = loc.getPath().toLowerCase();
+                if (!lowerName.contains(cleanQuery) && !path.contains(cleanQuery) && !itemId.contains(cleanQuery)) {
+                    continue;
+                }
+            }
+
             long suggestedPrice = PriceEngine.computeSuggestedPrice(lowestSell, highestBuy, item);
 
-            matched.add(new ItemCandidate(itemId, item, lowestSell, highestBuy, suggestedPrice, supply, demand));
+            matched.add(new ItemCandidate(itemId, displayName, item, lowestSell, highestBuy, suggestedPrice, supply, demand));
         }
 
-        // Sort: Items with active market activity (supply or demand) first, then by supply desc, then alphabetically
-        matched.sort((a, b) -> {
-            int activityA = (a.supply > 0 || a.demand > 0) ? 1 : 0;
-            int activityB = (b.supply > 0 || b.demand > 0) ? 1 : 0;
-            if (activityA != activityB) return Integer.compare(activityB, activityA);
-
-            int totalVolumeA = a.supply + a.demand;
-            int totalVolumeB = b.supply + b.demand;
-            if (totalVolumeA != totalVolumeB) return Integer.compare(totalVolumeB, totalVolumeA);
-
-            return a.itemId.compareTo(b.itemId);
+        matched.sort((a, b) -> switch (cleanSort) {
+            case "ask_asc" -> {
+                boolean aHas = a.lowestSell > 0;
+                boolean bHas = b.lowestSell > 0;
+                if (aHas != bHas) yield aHas ? -1 : 1;
+                if (aHas && a.lowestSell != b.lowestSell) yield Long.compare(a.lowestSell, b.lowestSell);
+                yield a.displayName.compareToIgnoreCase(b.displayName);
+            }
+            case "ask_desc" -> {
+                boolean aHas = a.lowestSell > 0;
+                boolean bHas = b.lowestSell > 0;
+                if (aHas != bHas) yield aHas ? -1 : 1;
+                if (aHas && a.lowestSell != b.lowestSell) yield Long.compare(b.lowestSell, a.lowestSell);
+                yield a.displayName.compareToIgnoreCase(b.displayName);
+            }
+            case "bid_desc" -> {
+                boolean aHas = a.highestBuy > 0;
+                boolean bHas = b.highestBuy > 0;
+                if (aHas != bHas) yield aHas ? -1 : 1;
+                if (aHas && a.highestBuy != b.highestBuy) yield Long.compare(b.highestBuy, a.highestBuy);
+                yield a.displayName.compareToIgnoreCase(b.displayName);
+            }
+            case "supply_desc" -> {
+                if (a.supply != b.supply) yield Integer.compare(b.supply, a.supply);
+                if (a.demand != b.demand) yield Integer.compare(b.demand, a.demand);
+                yield a.displayName.compareToIgnoreCase(b.displayName);
+            }
+            case "name_asc" -> a.displayName.compareToIgnoreCase(b.displayName);
+            default -> {
+                int activityA = (a.supply > 0 || a.demand > 0) ? 1 : 0;
+                int activityB = (b.supply > 0 || b.demand > 0) ? 1 : 0;
+                if (activityA != activityB) yield Integer.compare(activityB, activityA);
+                int totalVolumeA = a.supply + a.demand;
+                int totalVolumeB = b.supply + b.demand;
+                if (totalVolumeA != totalVolumeB) yield Integer.compare(totalVolumeB, totalVolumeA);
+                yield a.itemId.compareTo(b.itemId);
+            }
         });
 
-        // Pagination
-        int offset = Math.max(0, page * pageSize);
-        if (offset >= matched.size()) {
-            return Collections.emptyList();
+        int totalMatches = matched.size();
+        int safePageSize = Math.max(1, pageSize);
+        int offset = Math.max(0, page * safePageSize);
+        if (offset >= totalMatches) {
+            return new SearchResult(Collections.emptyList(), totalMatches);
         }
 
-        int toIndex = Math.min(offset + pageSize, matched.size());
+        int toIndex = Math.min(offset + safePageSize, totalMatches);
         List<ItemCandidate> paged = matched.subList(offset, toIndex);
 
         List<CatalogEntry> result = new ArrayList<>(paged.size());
         for (ItemCandidate c : paged) {
             result.add(new CatalogEntry(
                     c.itemId,
-                    "", // Sample NBT
+                    "",
                     c.lowestSell,
                     c.highestBuy,
                     c.suggestedPrice,
@@ -132,11 +171,12 @@ public class ItemCatalog {
             ));
         }
 
-        return result;
+        return new SearchResult(result, totalMatches);
     }
 
     private record ItemCandidate(
             String itemId,
+            String displayName,
             Item item,
             long lowestSell,
             long highestBuy,

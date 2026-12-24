@@ -38,8 +38,8 @@ public class EmeraldPouchOverlay {
         return screenHeight - 22;
     }
 
-    private static int getPouchWidth(Font font, int totalEmeralds) {
-        int textW = font.width(String.valueOf(totalEmeralds));
+    private static int getPouchWidth(Font font, int pocketEmeralds) {
+        int textW = font.width(String.valueOf(pocketEmeralds));
         return Math.max(38, 24 + textW + 6);
     }
 
@@ -47,34 +47,36 @@ public class EmeraldPouchOverlay {
         return 22;
     }
 
-    private static void renderPouch(GuiGraphics graphics, Font font, int totalEmeralds, int x, int y, int width, int height, boolean isHovered) {
+    private static void renderPouch(GuiGraphics graphics, Font font, int pocketEmeralds, int bagEmeralds, int x, int y, int width, int height, boolean isHovered) {
         int borderColor;
         int textColor;
         if (isHovered) {
-            borderColor = 0xFFFFFFFF; // Glowing white/bright border when hovered
+            borderColor = 0xFFFFFFFF;
             textColor = 0xFFFFFF55;
-        } else if (totalEmeralds >= EmeraldHelper.MAX_EMERALD_CAPACITY) {
-            borderColor = 0xFFFF3333; // Full / alert red
+        } else if (pocketEmeralds >= EmeraldHelper.MAX_EMERALD_CAPACITY) {
+            borderColor = 0xFFFF3333;
             textColor = 0xFFFF5555;
-        } else if (totalEmeralds >= 800) {
-            borderColor = 0xFFFFAA00; // Near capacity amber
+        } else if (pocketEmeralds >= 800) {
+            borderColor = 0xFFFFAA00;
             textColor = 0xFFFFAA00;
         } else {
-            borderColor = 0xFFDAA520; // Imperial gold
-            textColor = 0xFF55FF55;   // Fresh emerald green
+            borderColor = MarketTheme.PANEL_BORDER_GOLD;
+            textColor = 0xFF55FF55;
         }
 
-        // Pouch background
-        graphics.fill(x, y, x + width, y + height, 0xD012100E);
+        graphics.fill(x, y, x + width, y + height, 0xD812100E);
         graphics.renderOutline(x, y, width, height, borderColor);
 
-        // Render emerald item icon
         graphics.renderItem(EMERALD_ICON, x + 3, y + 3);
 
-        // Render counter number vertically centered beside emerald icon
-        String countStr = String.valueOf(totalEmeralds);
+        String countStr = String.valueOf(pocketEmeralds);
         int textY = y + (height - font.lineHeight) / 2 + 1;
         graphics.drawString(font, countStr, x + 22, textY, textColor, false);
+
+        if (bagEmeralds > 0) {
+            // Subtle cyan/emerald indicator pixel in top-right corner when inventory also holds emeralds
+            graphics.fill(x + width - 4, y + 2, x + width - 2, y + 4, 0xFF55FFFF);
+        }
     }
 
     @SubscribeEvent
@@ -82,19 +84,19 @@ public class EmeraldPouchOverlay {
         Minecraft mc = Minecraft.getInstance();
         if (mc.player == null || mc.options.hideGui) return;
         if (mc.player.isSpectator()) return;
-        // If a container or chat screen is open, ScreenEvent.Render.Post will render it on top
         if (mc.screen instanceof AbstractContainerScreen || mc.screen instanceof ChatScreen) return;
 
-        int totalEmeralds = EmeraldHelper.getTotalEmeralds(mc.player);
+        int pocketEmeralds = EmeraldHelper.getPocketEmeralds(mc.player);
+        int bagEmeralds = EmeraldHelper.getRawEmeralds(mc.player) + (EmeraldHelper.getEmeraldBlockItems(mc.player) * 9);
         int screenWidth = mc.getWindow().getGuiScaledWidth();
         int screenHeight = mc.getWindow().getGuiScaledHeight();
 
         int pouchX = getPouchX(screenWidth);
         int pouchY = getPouchY(screenHeight);
-        int pouchW = getPouchWidth(mc.font, totalEmeralds);
+        int pouchW = getPouchWidth(mc.font, pocketEmeralds);
         int pouchH = getPouchHeight();
 
-        renderPouch(event.getGuiGraphics(), mc.font, totalEmeralds, pouchX, pouchY, pouchW, pouchH, false);
+        renderPouch(event.getGuiGraphics(), mc.font, pocketEmeralds, bagEmeralds, pouchX, pouchY, pouchW, pouchH, false);
     }
 
     @SubscribeEvent
@@ -103,32 +105,34 @@ public class EmeraldPouchOverlay {
         if (mc.player == null || mc.options.hideGui) return;
         if (mc.player.isSpectator()) return;
 
-        // Render on top when inventory or container or chat is open
         if (mc.screen instanceof AbstractContainerScreen || mc.screen instanceof ChatScreen) {
-            int totalEmeralds = EmeraldHelper.getTotalEmeralds(mc.player);
+            int pocketEmeralds = EmeraldHelper.getPocketEmeralds(mc.player);
+            int bagEmeralds = EmeraldHelper.getRawEmeralds(mc.player) + (EmeraldHelper.getEmeraldBlockItems(mc.player) * 9);
             int screenWidth = mc.getWindow().getGuiScaledWidth();
             int screenHeight = mc.getWindow().getGuiScaledHeight();
 
             int pouchX = getPouchX(screenWidth);
             int pouchY = getPouchY(screenHeight);
-            int pouchW = getPouchWidth(mc.font, totalEmeralds);
+            int pouchW = getPouchWidth(mc.font, pocketEmeralds);
             int pouchH = getPouchHeight();
 
             int mouseX = event.getMouseX();
             int mouseY = event.getMouseY();
-            boolean isHovered = mouseX >= pouchX && mouseX <= pouchX + pouchW && mouseY >= pouchY && mouseY <= pouchY + pouchH;
+            boolean isHovered = MarketTheme.isInside(mouseX, mouseY, pouchX, pouchY, pouchW, pouchH);
 
             GuiGraphics graphics = event.getGuiGraphics();
-            renderPouch(graphics, mc.font, totalEmeralds, pouchX, pouchY, pouchW, pouchH, isHovered);
+            renderPouch(graphics, mc.font, pocketEmeralds, bagEmeralds, pouchX, pouchY, pouchW, pouchH, isHovered);
 
             if (isHovered) {
-                List<Component> tooltip = List.of(
-                        Component.literal("§6❖ Imperial Emerald Pouch ❖"),
-                        Component.literal(String.format("§7Stored in Pocket: §a%d §7/ §e999 Emeralds", totalEmeralds)),
-                        Component.literal("§e[Click] §fDrop 1 Emerald to the ground"),
-                        Component.literal("§d[Shift + Click] §fDrop 64 Emeralds to the ground"),
-                        Component.literal("§8(Keybind: [Z] drops 1 Emerald anytime)")
-                );
+                java.util.ArrayList<Component> tooltip = new java.util.ArrayList<>();
+                tooltip.add(Component.literal("§6❖ Imperial Emerald Pouch ❖"));
+                tooltip.add(Component.literal(String.format("§7Pocket Counter: §a%d §7/ §e999 Emeralds", pocketEmeralds)));
+                if (bagEmeralds > 0) {
+                    tooltip.add(Component.literal(String.format("§7Inventory Overflow: §b%d Emeralds", bagEmeralds)));
+                }
+                tooltip.add(Component.literal("§e[Click] §fDrop 1 Emerald to ground"));
+                tooltip.add(Component.literal("§d[Shift + Click] §fDrop 64 Emeralds"));
+                tooltip.add(Component.literal("§8(Keybind: [Z] drops 1 Emerald anytime)"));
                 graphics.renderComponentTooltip(mc.font, tooltip, mouseX, mouseY);
             }
         }
@@ -138,26 +142,23 @@ public class EmeraldPouchOverlay {
     public static void onScreenMouseClicked(ScreenEvent.MouseButtonPressed.Pre event) {
         Minecraft mc = Minecraft.getInstance();
         if (mc.player == null) return;
+        if (!(event.getScreen() instanceof AbstractContainerScreen || event.getScreen() instanceof ChatScreen)) return;
 
-        if (event.getButton() == 0) { // Left-click
-            int totalEmeralds = EmeraldHelper.getTotalEmeralds(mc.player);
+        if (event.getButton() == 0) {
+            int pocketEmeralds = EmeraldHelper.getPocketEmeralds(mc.player);
             int screenWidth = mc.getWindow().getGuiScaledWidth();
             int screenHeight = mc.getWindow().getGuiScaledHeight();
 
             int pouchX = getPouchX(screenWidth);
             int pouchY = getPouchY(screenHeight);
-            int pouchW = getPouchWidth(mc.font, totalEmeralds);
+            int pouchW = getPouchWidth(mc.font, pocketEmeralds);
             int pouchH = getPouchHeight();
 
-            double mouseX = event.getMouseX();
-            double mouseY = event.getMouseY();
-
-            if (mouseX >= pouchX && mouseX <= pouchX + pouchW && mouseY >= pouchY && mouseY <= pouchY + pouchH) {
-                if (totalEmeralds > 0) {
+            if (MarketTheme.isInside(event.getMouseX(), event.getMouseY(), pouchX, pouchY, pouchW, pouchH)) {
+                if (pocketEmeralds > 0) {
                     mc.getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.UI_BUTTON_CLICK, 1.2F));
                     boolean isShift = net.minecraft.client.gui.screens.Screen.hasShiftDown();
-                    int dropCount = isShift ? 64 : 1;
-                    PacketDistributor.sendToServer(new DropPocketEmeraldC2S(dropCount));
+                    PacketDistributor.sendToServer(new DropPocketEmeraldC2S(isShift ? 64 : 1));
                 } else {
                     mc.getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.VILLAGER_NO, 1.0F));
                 }
@@ -171,8 +172,8 @@ public class EmeraldPouchOverlay {
         while (ClientModEvents.DROP_EMERALD_KEY.consumeClick()) {
             Minecraft mc = Minecraft.getInstance();
             if (mc.player != null) {
-                int total = EmeraldHelper.getTotalEmeralds(mc.player);
-                if (total > 0) {
+                int pocket = EmeraldHelper.getPocketEmeralds(mc.player);
+                if (pocket > 0) {
                     boolean isShift = net.minecraft.client.gui.screens.Screen.hasShiftDown();
                     PacketDistributor.sendToServer(new DropPocketEmeraldC2S(isShift ? 64 : 1));
                 } else {

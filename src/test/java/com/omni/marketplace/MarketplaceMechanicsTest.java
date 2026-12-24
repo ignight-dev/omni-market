@@ -836,5 +836,129 @@ public class MarketplaceMechanicsTest {
         List<VaultItemRecord> emptyList = db.getVaultItems(playerA);
         assertTrue(emptyList.isEmpty());
     }
+
+    @Test
+    void testInstantSellToBuyOrderItemIdValidation() {
+        UUID buyer = UUID.randomUUID();
+        UUID seller = UUID.randomUUID();
+        db.getOrCreateAccount(buyer, "OrderBuyer");
+        db.getOrCreateAccount(seller, "OrderSeller");
+        db.depositCopper(buyer, 10_000L);
+
+        var bidResult = db.createBuyOrder(buyer, "OrderBuyer", "minecraft:obsidian", "", 250L, 4);
+        assertTrue(bidResult.success());
+
+        var orders = db.getBuyOrdersForItem("minecraft:obsidian");
+        assertEquals(1, orders.size());
+        long buyOrderId = orders.get(0).id();
+
+        // Mismatched item ID must be rejected without touching the buy order
+        var mismatch = db.instantSellToBuyOrder(seller, "OrderSeller", buyOrderId, 2, "minecraft:cobblestone", "");
+        org.junit.jupiter.api.Assertions.assertFalse(mismatch.success());
+        assertEquals(4, db.getBuyOrdersForItem("minecraft:obsidian").get(0).quantity());
+
+        // Matching item ID succeeds and decrements remaining quantity
+        var match = db.instantSellToBuyOrder(seller, "OrderSeller", buyOrderId, 2, "minecraft:obsidian", "");
+        assertTrue(match.success());
+        assertEquals(2, db.getBuyOrdersForItem("minecraft:obsidian").get(0).quantity());
+    }
+
+    @Test
+    void testTradeHistoryPerspectiveAndCounterparty() {
+        UUID buyer = UUID.randomUUID();
+        UUID seller = UUID.randomUUID();
+        db.getOrCreateAccount(buyer, "BuyerAlice");
+        db.getOrCreateAccount(seller, "SellerBob");
+        db.depositCopper(buyer, 10_000L);
+
+        var bid = db.createBuyOrder(buyer, "BuyerAlice", "minecraft:amethyst_shard", "", 200L, 3);
+        assertTrue(bid.success());
+        long orderId = db.getBuyOrdersForItem("minecraft:amethyst_shard").get(0).id();
+
+        var fill = db.instantSellToBuyOrder(seller, "SellerBob", orderId, 3, "minecraft:amethyst_shard", "");
+        assertTrue(fill.success());
+
+        var buyerHistory = db.getPlayerTradeHistory(buyer, 10);
+        assertEquals(1, buyerHistory.size());
+        var bEntry = buyerHistory.get(0);
+        assertTrue(bEntry.isBuy());
+        assertEquals("minecraft:amethyst_shard", bEntry.itemId());
+        assertEquals(200L, bEntry.priceCopper());
+        assertEquals(3, bEntry.quantity());
+        assertEquals(CurrencyUtils.calculateExchangeFee(200L, 3), bEntry.feeCopper());
+        assertEquals("SellerBob", bEntry.counterpartyName());
+
+        var sellerHistory = db.getPlayerTradeHistory(seller, 10);
+        assertEquals(1, sellerHistory.size());
+        var sEntry = sellerHistory.get(0);
+        org.junit.jupiter.api.Assertions.assertFalse(sEntry.isBuy());
+        assertEquals("BuyerAlice", sEntry.counterpartyName());
+        assertEquals(bEntry.feeCopper(), sEntry.feeCopper());
+    }
+
+    @Test
+    void testEmeraldVaultTransfersClampingAndBankRowCap() {
+        UUID trader = UUID.randomUUID();
+        db.getOrCreateAccount(trader, "EmeraldTrader");
+
+        db.setPocketEmeralds(trader, 1500);
+        assertEquals(999, db.getPocketEmeralds(trader));
+        db.setPocketEmeralds(trader, -50);
+        assertEquals(0, db.getPocketEmeralds(trader));
+
+        db.setVaultEmeralds(trader, 20_000_000);
+        assertEquals(9_999_999, db.getVaultEmeralds(trader));
+
+        db.setVaultEmeralds(trader, 100);
+        db.setPocketEmeralds(trader, 250);
+        int deposited = db.depositEmeraldsToVault(trader, 200);
+        assertEquals(200, deposited);
+        assertEquals(50, db.getPocketEmeralds(trader));
+        assertEquals(300, db.getVaultEmeralds(trader));
+
+        int withdrawn = db.withdrawEmeraldsFromVault(trader, 5000);
+        assertEquals(300, withdrawn);
+        assertEquals(350, db.getPocketEmeralds(trader));
+        assertEquals(0, db.getVaultEmeralds(trader));
+
+        // Verify SQLite persistence matches cache after eviction
+        db.evictPlayerCache(trader);
+        assertEquals(350, db.getPocketEmeralds(trader));
+        assertEquals(0, db.getVaultEmeralds(trader));
+
+        assertEquals(2, db.getBankRows(trader));
+        assertTrue(db.upgradeBankRows(trader, "EmeraldTrader"));
+        assertTrue(db.upgradeBankRows(trader, "EmeraldTrader"));
+        assertTrue(db.upgradeBankRows(trader, "EmeraldTrader"));
+        assertTrue(db.upgradeBankRows(trader, "EmeraldTrader"));
+        assertEquals(6, db.getBankRows(trader));
+        org.junit.jupiter.api.Assertions.assertFalse(db.upgradeBankRows(trader, "EmeraldTrader"));
+        assertEquals(6, db.getBankRows(trader));
+    }
+
+    @Test
+    void testLicenseCachingAndResets() {
+        UUID p1 = UUID.randomUUID();
+        UUID p2 = UUID.randomUUID();
+        db.getOrCreateAccount(p1, "LicenseOne");
+        db.getOrCreateAccount(p2, "LicenseTwo");
+
+        org.junit.jupiter.api.Assertions.assertFalse(db.isPlayerLicensed(p1));
+        db.setPlayerLicensed(p1, "LicenseOne", true);
+        db.setPlayerLicensed(p2, "LicenseTwo", true);
+        assertTrue(db.isPlayerLicensed(p1));
+        assertTrue(db.isPlayerLicensed(p2));
+
+        assertTrue(db.resetPlayerLicenseByName("licenseone"));
+        org.junit.jupiter.api.Assertions.assertFalse(db.isPlayerLicensed(p1));
+        assertTrue(db.isPlayerLicensed(p2));
+
+        db.evictPlayerCache(p1);
+        org.junit.jupiter.api.Assertions.assertFalse(db.isPlayerLicensed(p1));
+
+        int resetCount = db.resetAllPlayerLicenses();
+        assertTrue(resetCount >= 1);
+        org.junit.jupiter.api.Assertions.assertFalse(db.isPlayerLicensed(p2));
+    }
 }
 

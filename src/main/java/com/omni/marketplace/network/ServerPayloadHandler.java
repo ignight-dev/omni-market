@@ -4,22 +4,25 @@ import com.omni.marketplace.catalog.CategoryDef;
 import com.omni.marketplace.catalog.ItemCatalog;
 import com.omni.marketplace.db.DatabaseManager;
 import com.omni.marketplace.db.model.MarketModels.*;
+import com.omni.marketplace.entity.MerchantMasterEntity;
+import com.omni.marketplace.entity.TradingPostMerchantEntity;
 import com.omni.marketplace.network.MarketPackets.*;
+import com.omni.marketplace.registry.ModRegistry;
 import com.omni.marketplace.util.CurrencyUtils;
 import com.omni.marketplace.util.EmeraldHelper;
-import com.omni.marketplace.util.InventoryUtils;
 import com.omni.marketplace.util.ItemSerializer;
 import com.omni.marketplace.util.LicenseHelper;
+import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.world.item.Item;
-import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.item.Items;
-import com.omni.marketplace.registry.ModRegistry;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
+import net.minecraft.world.entity.player.Inventory;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import net.neoforged.neoforge.network.PacketDistributor;
 import net.neoforged.neoforge.network.handling.IPayloadContext;
 
@@ -28,31 +31,100 @@ import java.util.List;
 
 public class ServerPayloadHandler {
 
+    private static boolean hasMerchantAccess(ServerPlayer player) {
+        if (player == null) return false;
+        if (player.hasPermissions(2)) return true;
+        return !player.level().getEntitiesOfClass(
+                TradingPostMerchantEntity.class,
+                player.getBoundingBox().inflate(8.0D)
+        ).isEmpty();
+    }
+
+    private static boolean hasMasterAccess(ServerPlayer player) {
+        if (player == null) return false;
+        if (player.hasPermissions(2)) return true;
+        return !player.level().getEntitiesOfClass(
+                MerchantMasterEntity.class,
+                player.getBoundingBox().inflate(8.0D)
+        ).isEmpty();
+    }
+
+    private static void sendFeedback(ServerPlayer player, boolean success, String message) {
+        PacketDistributor.sendToPlayer(player, new MarketFeedbackS2C(success, message));
+        player.sendSystemMessage(Component.literal(success ? message : (message.startsWith("§") ? message : "§c" + message)));
+    }
+
+    private static int countMatchingStacks(Inventory inv, ItemStack template) {
+        int total = 0;
+        for (int i = 0; i < inv.getContainerSize(); i++) {
+            ItemStack s = inv.getItem(i);
+            if (!s.isEmpty() && ItemStack.isSameItemSameComponents(s, template)) {
+                total += s.getCount();
+            }
+        }
+        return total;
+    }
+
+    private static void consumeMatchingStacks(ServerPlayer player, int preferredSlot, ItemStack template, int count) {
+        Inventory inv = player.getInventory();
+        int remaining = count;
+
+        if (preferredSlot >= 0 && preferredSlot < inv.getContainerSize()) {
+            ItemStack s = inv.getItem(preferredSlot);
+            if (!s.isEmpty() && ItemStack.isSameItemSameComponents(s, template)) {
+                int take = Math.min(s.getCount(), remaining);
+                s.shrink(take);
+                remaining -= take;
+                if (s.isEmpty()) inv.setItem(preferredSlot, ItemStack.EMPTY);
+            }
+        }
+
+        for (int i = 0; i < inv.getContainerSize() && remaining > 0; i++) {
+            if (i == preferredSlot) continue;
+            ItemStack s = inv.getItem(i);
+            if (!s.isEmpty() && ItemStack.isSameItemSameComponents(s, template)) {
+                int take = Math.min(s.getCount(), remaining);
+                s.shrink(take);
+                remaining -= take;
+                if (s.isEmpty()) inv.setItem(i, ItemStack.EMPTY);
+            }
+        }
+        player.containerMenu.broadcastChanges();
+    }
+
     public static void handleRequestCatalog(RequestCatalogC2S payload, IPayloadContext context) {
         context.enqueueWork(() -> {
             if (!(context.player() instanceof ServerPlayer player)) return;
+            if (!hasMerchantAccess(player)) return;
             int limit = 50;
-            List<CatalogEntry> entries = ItemCatalog.searchItems(
+            int safePage = Math.max(0, payload.page());
+            ItemCatalog.SearchResult res = ItemCatalog.searchCatalog(
                     player.getUUID(),
                     payload.query(),
                     payload.category(),
                     payload.subCategory(),
-                    payload.page(),
+                    payload.sortBy(),
+                    payload.activeOnly(),
+                    safePage,
                     limit
             );
-            PacketDistributor.sendToPlayer(player, new SyncCatalogS2C(entries));
+            PacketDistributor.sendToPlayer(player, new SyncCatalogS2C(res.entries(), res.totalMatches(), safePage));
         });
     }
 
     public static void handleCreateListing(CreateListingC2S payload, IPayloadContext context) {
         context.enqueueWork(() -> {
             if (!(context.player() instanceof ServerPlayer player)) return;
+            if (!hasMerchantAccess(player)) {
+                sendFeedback(player, false, "Stand near a Trading Post Merchant to list items.");
+                return;
+            }
             if (!LicenseHelper.hasLicense(player)) {
-                player.sendSystemMessage(Component.literal("§c[Trading Post] Access Denied: You must possess a §6Merchant's License §cto list goods for sale! Purchase one from the Grand Merchant Master."));
+                sendFeedback(player, false, "Access Denied: Merchant's License required to sell! Visit the Grand Merchant Master.");
                 return;
             }
             if (payload.count() <= 0 || payload.count() > 64000 || payload.unitPrice() <= 0 || payload.unitPrice() > 1_000_000_000L) {
-                player.sendSystemMessage(Component.literal("§cInvalid price or quantity."));
+                sendFeedback(player, false, "Invalid price or quantity.");
                 return;
             }
 
@@ -60,30 +132,36 @@ public class ServerPayloadHandler {
             if (slot < 0 || slot >= player.getInventory().getContainerSize()) return;
 
             ItemStack stack = player.getInventory().getItem(slot);
-            if (stack.isEmpty() || stack.getCount() < payload.count()) {
-                player.sendSystemMessage(Component.literal("§cItem not found in inventory."));
+            if (stack.isEmpty()) {
+                sendFeedback(player, false, "Item not found in inventory.");
                 return;
             }
 
             if (CategoryDef.isEmeraldCurrency(stack.getItem())) {
-                player.sendSystemMessage(Component.literal("§cEmeralds cannot be listed on the market. Use Currency Exchange."));
+                sendFeedback(player, false, "Emeralds cannot be listed on the market. Use Coin Exchange.");
                 return;
             }
 
             if (stack.is(ModRegistry.MERCHANTS_LICENSE.get())) {
-                player.sendSystemMessage(Component.literal("§cThe Imperial Merchant License is soulbound and cannot be listed on the market!"));
+                sendFeedback(player, false, "The Imperial Merchant License is soulbound and cannot be listed!");
                 return;
             }
 
-            // Check if player has funds for the 5% listing fee BEFORE touching the items!
+            int availableTotal = countMatchingStacks(player.getInventory(), stack);
+            if (availableTotal < payload.count()) {
+                sendFeedback(player, false, "Not enough matching items in your bag (Have " + availableTotal + ").");
+                return;
+            }
+
             long listingFee = CurrencyUtils.calculateListingFee(payload.unitPrice(), payload.count());
             DatabaseManager db = DatabaseManager.getInstance();
             AccountSummary acc = db.getOrCreateAccount(player.getUUID(), player.getScoreboardName());
             if (acc.copperBalance() < listingFee) {
-                player.sendSystemMessage(Component.literal("§cCannot list item: Insufficient funds to pay the 5% listing fee (" + CurrencyUtils.format(listingFee) + "). Your wallet: " + CurrencyUtils.format(acc.copperBalance())));
-                return; // DO NOT remove the item!
+                sendFeedback(player, false, "Insufficient purse funds for 5% listing fee (" + CurrencyUtils.format(listingFee) + "§c).");
+                return;
             }
 
+            ItemStack template = stack.copy();
             ResourceLocation itemLoc = BuiltInRegistries.ITEM.getKey(stack.getItem());
             String itemId = itemLoc.toString();
             String itemNbt = ItemSerializer.serialize(stack, player.level().registryAccess());
@@ -98,30 +176,32 @@ public class ServerPayloadHandler {
             );
 
             if (result.success()) {
-                // ONLY remove items from player inventory after listing is successfully registered!
-                stack.shrink(payload.count());
-                if (stack.isEmpty()) {
-                    player.getInventory().setItem(slot, ItemStack.EMPTY);
-                }
-                player.sendSystemMessage(Component.literal(result.message()));
+                consumeMatchingStacks(player, slot, template, payload.count());
+                sendFeedback(player, true, "§a" + result.message());
             } else {
-                player.sendSystemMessage(Component.literal("§c" + result.message()));
+                sendFeedback(player, false, result.message());
             }
 
             syncAccountAndCatalog(player);
+            sendOrderBook(player, itemId);
+            sendTransactions(player);
         });
     }
 
     public static void handleCreateBuyOrder(CreateBuyOrderC2S payload, IPayloadContext context) {
         context.enqueueWork(() -> {
             if (!(context.player() instanceof ServerPlayer player)) return;
+            if (!hasMerchantAccess(player)) {
+                sendFeedback(player, false, "Stand near a Trading Post Merchant to place buy orders.");
+                return;
+            }
             if (payload.count() <= 0 || payload.count() > 64000 || payload.unitPrice() <= 0 || payload.unitPrice() > 1_000_000_000L) {
-                player.sendSystemMessage(Component.literal("§cInvalid price or quantity."));
+                sendFeedback(player, false, "Invalid price or quantity.");
                 return;
             }
 
             if (payload.itemId().equals("omni_marketplace:merchants_license") || CategoryDef.isEmeraldCurrency(payload.itemId())) {
-                player.sendSystemMessage(Component.literal("§cThis item is non-transferable and cannot be traded on the open market!"));
+                sendFeedback(player, false, "This item is non-transferable and cannot be traded on the open market!");
                 return;
             }
 
@@ -135,20 +215,22 @@ public class ServerPayloadHandler {
                     payload.count()
             );
 
-            if (result.success()) {
-                player.sendSystemMessage(Component.literal(result.message()));
-            } else {
-                player.sendSystemMessage(Component.literal("§c" + result.message()));
-            }
+            sendFeedback(player, result.success(), result.success() ? "§a" + result.message() : result.message());
             syncAccountAndCatalog(player);
+            sendOrderBook(player, payload.itemId());
+            sendTransactions(player);
         });
     }
 
     public static void handleInstantBuy(InstantBuyC2S payload, IPayloadContext context) {
         context.enqueueWork(() -> {
             if (!(context.player() instanceof ServerPlayer player)) return;
+            if (!hasMerchantAccess(player)) {
+                sendFeedback(player, false, "Stand near a Trading Post Merchant to buy items.");
+                return;
+            }
             if (payload.count() <= 0 || payload.count() > 64000) {
-                player.sendSystemMessage(Component.literal("§cInvalid quantity."));
+                sendFeedback(player, false, "Invalid quantity.");
                 return;
             }
 
@@ -160,24 +242,26 @@ public class ServerPayloadHandler {
                 result = db.instantBuyByItem(player.getUUID(), player.getScoreboardName(), payload.itemId(), payload.count());
             }
 
-            if (result.success()) {
-                player.sendSystemMessage(Component.literal(result.message()));
-            } else {
-                player.sendSystemMessage(Component.literal("§c" + result.message()));
-            }
+            sendFeedback(player, result.success(), result.success() ? "§a" + result.message() : result.message());
             syncAccountAndCatalog(player);
+            sendOrderBook(player, payload.itemId());
+            sendTransactions(player);
         });
     }
 
     public static void handleInstantSell(InstantSellC2S payload, IPayloadContext context) {
         context.enqueueWork(() -> {
             if (!(context.player() instanceof ServerPlayer player)) return;
+            if (!hasMerchantAccess(player)) {
+                sendFeedback(player, false, "Stand near a Trading Post Merchant to sell items.");
+                return;
+            }
             if (!LicenseHelper.hasLicense(player)) {
-                player.sendSystemMessage(Component.literal("§c[Trading Post] Access Denied: You must possess a §6Merchant's License §cto sell goods on the market! Purchase one from the Grand Merchant Master."));
+                sendFeedback(player, false, "Access Denied: Merchant's License required to sell! Visit the Grand Merchant Master.");
                 return;
             }
             if (payload.count() <= 0 || payload.count() > 64000) {
-                player.sendSystemMessage(Component.literal("§cInvalid quantity."));
+                sendFeedback(player, false, "Invalid quantity.");
                 return;
             }
 
@@ -185,21 +269,33 @@ public class ServerPayloadHandler {
             if (slot < 0 || slot >= player.getInventory().getContainerSize()) return;
 
             ItemStack stack = player.getInventory().getItem(slot);
-            if (stack.isEmpty() || stack.getCount() < payload.count()) {
-                player.sendSystemMessage(Component.literal("§cItem not found in inventory."));
+            if (stack.isEmpty()) {
+                sendFeedback(player, false, "Item not found in inventory.");
                 return;
             }
 
             if (CategoryDef.isEmeraldCurrency(stack.getItem())) {
-                player.sendSystemMessage(Component.literal("§cEmeralds cannot be traded on the open market."));
+                sendFeedback(player, false, "Emeralds cannot be traded on the open market.");
                 return;
             }
 
             if (stack.is(ModRegistry.MERCHANTS_LICENSE.get())) {
-                player.sendSystemMessage(Component.literal("§cThe Imperial Merchant License is soulbound and cannot be sold!"));
+                sendFeedback(player, false, "The Imperial Merchant License is soulbound and cannot be sold!");
                 return;
             }
 
+            if (stack.isDamaged()) {
+                sendFeedback(player, false, "Damaged gear cannot be instant-sold to generic buy orders. Place a custom listing instead.");
+                return;
+            }
+
+            int availableTotal = countMatchingStacks(player.getInventory(), stack);
+            if (availableTotal < payload.count()) {
+                sendFeedback(player, false, "Not enough matching items in your bag (Have " + availableTotal + ").");
+                return;
+            }
+
+            ItemStack template = stack.copy();
             String itemNbt = ItemSerializer.serialize(stack, player.level().registryAccess());
             ResourceLocation itemLoc = BuiltInRegistries.ITEM.getKey(stack.getItem());
             String itemId = itemLoc.toString();
@@ -212,6 +308,7 @@ public class ServerPayloadHandler {
                         player.getScoreboardName(),
                         payload.buyOrderId(),
                         payload.count(),
+                        itemId,
                         itemNbt
                 );
             } else {
@@ -225,38 +322,37 @@ public class ServerPayloadHandler {
             }
 
             if (result.success()) {
-                // ONLY remove items from inventory that were actually fulfilled!
                 int actuallySold = payload.count() - result.remainingQuantity();
                 if (actuallySold > 0) {
-                    stack.shrink(actuallySold);
-                    if (stack.isEmpty()) {
-                        player.getInventory().setItem(slot, ItemStack.EMPTY);
-                    }
+                    consumeMatchingStacks(player, slot, template, actuallySold);
                 }
-                player.sendSystemMessage(Component.literal(result.message()));
+                sendFeedback(player, true, "§a" + result.message());
             } else {
-                player.sendSystemMessage(Component.literal("§c" + result.message()));
+                sendFeedback(player, false, result.message());
             }
 
             syncAccountAndCatalog(player);
+            sendOrderBook(player, itemId);
+            sendTransactions(player);
         });
     }
 
     public static void handleCancelOrder(CancelOrderC2S payload, IPayloadContext context) {
         context.enqueueWork(() -> {
             if (!(context.player() instanceof ServerPlayer player)) return;
-            DatabaseManager db = DatabaseManager.getInstance();
-            boolean success;
-            if (payload.isBuyOrder()) {
-                success = db.cancelBuyOrder(player.getUUID(), payload.orderId());
-            } else {
-                success = db.cancelListing(player.getUUID(), payload.orderId());
+            if (!hasMerchantAccess(player)) {
+                sendFeedback(player, false, "Stand near a Trading Post Merchant to cancel orders.");
+                return;
             }
+            DatabaseManager db = DatabaseManager.getInstance();
+            boolean success = payload.isBuyOrder()
+                    ? db.cancelBuyOrder(player.getUUID(), payload.orderId())
+                    : db.cancelListing(player.getUUID(), payload.orderId());
 
             if (success) {
-                player.sendSystemMessage(Component.translatable("message.omni_marketplace.order_cancelled"));
+                sendFeedback(player, true, "§eOrder cancelled. Remaining escrow returned to your Collection Vault.");
             } else {
-                player.sendSystemMessage(Component.literal("§cFailed to cancel order or order already fulfilled."));
+                sendFeedback(player, false, "Failed to cancel order or order already fulfilled.");
             }
             syncAccountAndCatalog(player);
             sendTransactions(player);
@@ -266,118 +362,134 @@ public class ServerPayloadHandler {
     public static void handleClaimVault(ClaimVaultC2S payload, IPayloadContext context) {
         context.enqueueWork(() -> {
             if (!(context.player() instanceof ServerPlayer player)) return;
+            if (!hasMerchantAccess(player)) {
+                sendFeedback(player, false, "Stand near a Trading Post Merchant to claim your Collection Vault.");
+                return;
+            }
             DatabaseManager db = DatabaseManager.getInstance();
             DatabaseManager.VaultClaimResult claimResult = db.claimAllVault(player, player.level().registryAccess());
 
             if (claimResult.itemsClaimed() > 0 || claimResult.coinsClaimed() > 0) {
-                player.sendSystemMessage(Component.translatable("message.omni_marketplace.vault_claimed",
-                        claimResult.itemsClaimed(),
-                        CurrencyUtils.format(claimResult.coinsClaimed())));
+                player.level().playSound(null, player.getX(), player.getY(), player.getZ(),
+                        SoundEvents.EXPERIENCE_ORB_PICKUP, SoundSource.PLAYERS, 0.7F, 1.2F);
+                String msg = String.format("§aClaimed %d item(s) and %s§a from your Collection Vault!",
+                        claimResult.itemsClaimed(), CurrencyUtils.format(claimResult.coinsClaimed()));
+                sendFeedback(player, true, msg);
             } else if (!claimResult.inventoryFull()) {
-                player.sendSystemMessage(Component.literal("§7Your Guild Vault is empty."));
+                sendFeedback(player, false, "§7Your Collection Vault is empty.");
             }
 
             if (claimResult.inventoryFull()) {
-                player.sendSystemMessage(Component.translatable("message.omni_marketplace.inventory_full_vault", claimResult.itemsRemaining()));
+                sendFeedback(player, false, "Inventory full! " + claimResult.itemsRemaining() + " item(s) remain safely in your Collection Vault.");
             }
             syncAccountAndCatalog(player);
+            sendTransactions(player);
         });
     }
 
     public static void handleCurrencyExchange(CurrencyExchangeC2S payload, IPayloadContext context) {
         context.enqueueWork(() -> {
             if (!(context.player() instanceof ServerPlayer player)) return;
+            if (!hasMerchantAccess(player)) {
+                sendFeedback(player, false, "Stand near a Trading Post Merchant to use the Coin Exchange.");
+                return;
+            }
             DatabaseManager db = DatabaseManager.getInstance();
 
             switch (payload.action()) {
                 case 0 -> { // Deposit 1 Emerald (+100c)
                     if (EmeraldHelper.consumeEmeralds(player, 1)) {
                         db.depositCopper(player.getUUID(), CurrencyUtils.COPPER_PER_EMERALD);
-                        player.sendSystemMessage(Component.literal("§aDeposited 1 Emerald (+100c) into market wallet."));
+                        sendFeedback(player, true, "§aDeposited 1 Emerald (+1s) into market purse.");
                     } else {
-                        player.sendSystemMessage(Component.literal("§cYou don't have an Emerald to deposit!"));
+                        sendFeedback(player, false, "You don't have an Emerald to deposit!");
                     }
                 }
                 case 1 -> { // Deposit 1 Emerald Block (+900c)
                     if (EmeraldHelper.consumeEmeralds(player, 9)) {
                         db.depositCopper(player.getUUID(), CurrencyUtils.COPPER_PER_EMERALD_BLOCK);
-                        player.sendSystemMessage(Component.literal("§aDeposited 1 Emerald Block value (+900c) into market wallet."));
+                        sendFeedback(player, true, "§aDeposited 1 Emerald Block value (+9s) into market purse.");
                     } else {
-                        player.sendSystemMessage(Component.literal("§cYou don't have enough emeralds for a block (Requires 9 Emeralds)!"));
+                        sendFeedback(player, false, "You need 9 Emeralds to deposit a Block value!");
                     }
                 }
-                case 2 -> { // Withdraw Emerald (-100c)
+                case 2 -> { // Withdraw 1 Emerald (-100c)
                     if (!EmeraldHelper.canAcceptEmeralds(player, 1)) {
-                        player.sendSystemMessage(Component.literal("§cCannot withdraw: Maximum emerald capacity reached (999 Emeralds max)! Deposit into Bank Vault."));
+                        sendFeedback(player, false, "Pocket pouch is full (999/999)! Deposit into Bank Vault.");
                         break;
                     }
                     if (db.withdrawCopper(player.getUUID(), CurrencyUtils.COPPER_PER_EMERALD)) {
                         EmeraldHelper.addPocketEmeralds(player, 1);
-                        player.sendSystemMessage(Component.literal("§aWithdrew 1 Emerald (-100c) into pocket counter."));
+                        sendFeedback(player, true, "§aWithdrew 1 Emerald (-1s) into pocket pouch.");
                     } else {
-                        player.sendSystemMessage(Component.literal("§cInsufficient copper (Requires 100c / 1s)!"));
+                        sendFeedback(player, false, "Insufficient purse funds (Requires 1s / 100c)!");
                     }
                 }
-                case 3 -> { // Withdraw Emerald Block (-900c)
+                case 3 -> { // Withdraw 1 Emerald Block (-900c)
                     if (!EmeraldHelper.canAcceptEmeralds(player, 9)) {
-                        player.sendSystemMessage(Component.literal("§cCannot withdraw: Maximum emerald capacity reached (999 Emeralds max)! Deposit into Bank Vault."));
+                        sendFeedback(player, false, "Pocket pouch cannot fit 9 more Emeralds (Limit: 999)!");
                         break;
                     }
                     if (db.withdrawCopper(player.getUUID(), CurrencyUtils.COPPER_PER_EMERALD_BLOCK)) {
                         EmeraldHelper.addPocketEmeralds(player, 9);
-                        player.sendSystemMessage(Component.literal("§aWithdrew 1 Emerald Block value (+9 Emeralds, -900c) into pocket counter."));
+                        sendFeedback(player, true, "§aWithdrew 9 Emeralds (-9s) into pocket pouch.");
                     } else {
-                        player.sendSystemMessage(Component.literal("§cInsufficient copper (Requires 900c / 9s)!"));
+                        sendFeedback(player, false, "Insufficient purse funds (Requires 9s / 900c)!");
                     }
                 }
-                case 4 -> { // Deposit ALL Emeralds in pocket
-                    int pocket = EmeraldHelper.getPocketEmeralds(player);
-                    if (pocket > 0 && EmeraldHelper.consumeEmeralds(player, pocket)) {
-                        long total = pocket * CurrencyUtils.COPPER_PER_EMERALD;
-                        db.depositCopper(player.getUUID(), total);
-                        player.sendSystemMessage(Component.literal("§aDeposited " + pocket + " Emeralds (+" + CurrencyUtils.format(total) + ") into market wallet."));
+                case 4 -> { // Deposit ALL Emeralds (Pocket + Inventory)
+                    int total = EmeraldHelper.getTotalEmeralds(player);
+                    if (total > 0 && EmeraldHelper.consumeEmeralds(player, total)) {
+                        long copper = total * CurrencyUtils.COPPER_PER_EMERALD;
+                        db.depositCopper(player.getUUID(), copper);
+                        sendFeedback(player, true, "§aDeposited all " + total + " Emeralds (+" + CurrencyUtils.format(copper) + "§a) into purse!");
                     } else {
-                        player.sendSystemMessage(Component.literal("§cYou don't have any pocket emeralds to deposit!"));
+                        sendFeedback(player, false, "You don't have any emeralds in your pocket or bag to deposit!");
                     }
                 }
-                case 5 -> { // Deposit ALL Emerald Blocks in pocket
-                    int pocket = EmeraldHelper.getPocketEmeralds(player);
-                    int blocks = pocket / 9;
-                    if (blocks > 0 && EmeraldHelper.consumeEmeralds(player, blocks * 9)) {
-                        long total = blocks * CurrencyUtils.COPPER_PER_EMERALD_BLOCK;
-                        db.depositCopper(player.getUUID(), total);
-                        player.sendSystemMessage(Component.literal("§aDeposited " + blocks + " Emerald Blocks worth (+" + CurrencyUtils.format(total) + ") into market wallet."));
+                case 5 -> { // Deposit 64 Emeralds (+6400c)
+                    if (EmeraldHelper.consumeEmeralds(player, 64)) {
+                        long copper = 64L * CurrencyUtils.COPPER_PER_EMERALD;
+                        db.depositCopper(player.getUUID(), copper);
+                        sendFeedback(player, true, "§aDeposited 64 Emeralds (+64s) into market purse.");
                     } else {
-                        player.sendSystemMessage(Component.literal("§cYou don't have enough emeralds to deposit a block (Requires 9 Emeralds)!"));
+                        sendFeedback(player, false, "You need at least 64 Emeralds across pocket and bag!");
                     }
                 }
                 case 6 -> { // Withdraw 64 Emeralds (-6400c)
                     if (!EmeraldHelper.canAcceptEmeralds(player, 64)) {
-                        player.sendSystemMessage(Component.literal("§cCannot withdraw: Pocket capacity cannot fit 64 Emeralds (Limit: 999)! Deposit into Bank Vault first."));
+                        sendFeedback(player, false, "Pocket pouch cannot fit 64 more Emeralds (Limit: 999)!");
                         break;
                     }
-                    long cost = CurrencyUtils.COPPER_PER_EMERALD * 64;
+                    long cost = CurrencyUtils.COPPER_PER_EMERALD * 64L;
                     if (db.withdrawCopper(player.getUUID(), cost)) {
                         EmeraldHelper.addPocketEmeralds(player, 64);
-                        player.sendSystemMessage(Component.literal("§aWithdrew 64 Emeralds (-" + CurrencyUtils.format(cost) + ") into pocket counter."));
+                        sendFeedback(player, true, "§aWithdrew 64 Emeralds (-64s) into pocket pouch.");
                     } else {
-                        player.sendSystemMessage(Component.literal("§cInsufficient copper (Requires " + CurrencyUtils.format(cost) + ")!"));
+                        sendFeedback(player, false, "Insufficient purse funds (Requires 64s)!");
                     }
                 }
-                case 7 -> { // Withdraw 64 Emerald Blocks (-57600c)
-                    if (!EmeraldHelper.canAcceptEmeralds(player, 576)) {
-                        player.sendSystemMessage(Component.literal("§cCannot withdraw: Pocket capacity cannot fit 576 Emeralds (Limit: 999)! Deposit into Bank Vault first."));
+                case 7 -> { // Fill Pocket Pouch up to 999
+                    int pocket = EmeraldHelper.getPocketEmeralds(player);
+                    int space = EmeraldHelper.MAX_EMERALD_CAPACITY - pocket;
+                    if (space <= 0) {
+                        sendFeedback(player, false, "Pocket pouch is already full (999/999)!");
                         break;
                     }
-                    long cost = CurrencyUtils.COPPER_PER_EMERALD_BLOCK * 64;
+                    AccountSummary acc = db.getOrCreateAccount(player.getUUID(), player.getScoreboardName());
+                    int affordable = (int) Math.min(space, acc.copperBalance() / CurrencyUtils.COPPER_PER_EMERALD);
+                    if (affordable <= 0) {
+                        sendFeedback(player, false, "Insufficient purse funds (Need at least 1s per Emerald)!");
+                        break;
+                    }
+                    long cost = affordable * CurrencyUtils.COPPER_PER_EMERALD;
                     if (db.withdrawCopper(player.getUUID(), cost)) {
-                        EmeraldHelper.addPocketEmeralds(player, 576);
-                        player.sendSystemMessage(Component.literal("§aWithdrew 64 Blocks value (+576 Emeralds, -" + CurrencyUtils.format(cost) + ") into pocket counter."));
-                    } else {
-                        player.sendSystemMessage(Component.literal("§cInsufficient copper (Requires " + CurrencyUtils.format(cost) + ")!"));
+                        EmeraldHelper.addPocketEmeralds(player, affordable);
+                        sendFeedback(player, true, "§aWithdrew " + affordable + " Emeralds (-" + CurrencyUtils.format(cost) + "§a) to fill pocket pouch!");
                     }
                 }
             }
+            EmeraldHelper.syncEmeralds(player);
             syncAccountAndCatalog(player);
         });
     }
@@ -385,47 +497,17 @@ public class ServerPayloadHandler {
     public static void handleRequestItemDetails(RequestItemDetailsC2S payload, IPayloadContext context) {
         context.enqueueWork(() -> {
             if (!(context.player() instanceof ServerPlayer player)) return;
-            DatabaseManager db = DatabaseManager.getInstance();
-
-            List<ListingRecord> listings = db.getListingsForItem(payload.itemId());
-            List<BuyOrderRecord> buyOrders = db.getBuyOrdersForItem(payload.itemId());
-
-            List<OrderEntry> asks = new ArrayList<>();
-            for (ListingRecord l : listings) {
-                asks.add(new OrderEntry(l.id(), l.sellerName(), l.itemId(), l.itemNbt() != null ? l.itemNbt() : "", l.priceCopper(), l.quantity(), l.createdAt()));
-            }
-
-            List<OrderEntry> bids = new ArrayList<>();
-            for (BuyOrderRecord b : buyOrders) {
-                bids.add(new OrderEntry(b.id(), b.buyerName(), b.itemId(), b.itemNbt() != null ? b.itemNbt() : "", b.priceCopper(), b.quantity(), b.createdAt()));
-            }
-
-            PacketDistributor.sendToPlayer(player, new SyncOrderBookS2C(payload.itemId(), asks, bids, db.getItemAnalytics(payload.itemId())));
+            if (!hasMerchantAccess(player)) return;
+            sendOrderBook(player, payload.itemId());
         });
     }
 
-    public static void handleToggleFavorite(ToggleFavoriteC2S payload, IPayloadContext context) {
-        context.enqueueWork(() -> {
-            if (!(context.player() instanceof ServerPlayer player)) return;
-            DatabaseManager db = DatabaseManager.getInstance();
-            boolean added = db.togglePlayerFavorite(player.getUUID(), payload.itemId());
-            List<String> favs = new ArrayList<>(db.getPlayerFavorites(player.getUUID()));
-            PacketDistributor.sendToPlayer(player, new SyncFavoritesS2C(favs));
-            player.displayClientMessage(Component.literal(added ? "§6★ Added to Watchlist" : "§7☆ Removed from Watchlist"), true);
-        });
-    }
-
-    public static void handleRequestTransactions(RequestTransactionsC2S payload, IPayloadContext context) {
-        context.enqueueWork(() -> {
-            if (!(context.player() instanceof ServerPlayer player)) return;
-            sendTransactions(player);
-        });
-    }
-
-    public static void sendTransactions(ServerPlayer player) {
+    public static void sendOrderBook(ServerPlayer player, String itemId) {
+        if (itemId == null || itemId.isBlank()) return;
         DatabaseManager db = DatabaseManager.getInstance();
-        List<ListingRecord> listings = db.getPlayerListings(player.getUUID());
-        List<BuyOrderRecord> buyOrders = db.getPlayerBuyOrders(player.getUUID());
+
+        List<ListingRecord> listings = db.getListingsForItem(itemId);
+        List<BuyOrderRecord> buyOrders = db.getBuyOrdersForItem(itemId);
 
         List<OrderEntry> asks = new ArrayList<>();
         for (ListingRecord l : listings) {
@@ -437,40 +519,65 @@ public class ServerPayloadHandler {
             bids.add(new OrderEntry(b.id(), b.buyerName(), b.itemId(), b.itemNbt() != null ? b.itemNbt() : "", b.priceCopper(), b.quantity(), b.createdAt()));
         }
 
-        PacketDistributor.sendToPlayer(player, new SyncTransactionsS2C(asks, bids));
+        PacketDistributor.sendToPlayer(player, new SyncOrderBookS2C(itemId, asks, bids, db.getItemAnalytics(itemId)));
+    }
+
+    public static void handleToggleFavorite(ToggleFavoriteC2S payload, IPayloadContext context) {
+        context.enqueueWork(() -> {
+            if (!(context.player() instanceof ServerPlayer player)) return;
+            if (!hasMerchantAccess(player)) return;
+            DatabaseManager db = DatabaseManager.getInstance();
+            boolean added = db.togglePlayerFavorite(player.getUUID(), payload.itemId());
+            List<String> favs = new ArrayList<>(db.getPlayerFavorites(player.getUUID()));
+            PacketDistributor.sendToPlayer(player, new SyncFavoritesS2C(favs));
+            player.displayClientMessage(Component.literal(added ? "§6★ Added to Watchlist" : "§7☆ Removed from Watchlist"), true);
+        });
+    }
+
+    public static void handleRequestTransactions(RequestTransactionsC2S payload, IPayloadContext context) {
+        context.enqueueWork(() -> {
+            if (!(context.player() instanceof ServerPlayer player)) return;
+            if (!hasMerchantAccess(player)) return;
+            sendTransactions(player);
+        });
+    }
+
+    public static void sendTransactions(ServerPlayer player) {
+        DatabaseManager db = DatabaseManager.getInstance();
+        List<ListingRecord> listings = db.getPlayerListings(player.getUUID());
+        List<BuyOrderRecord> buyOrders = db.getPlayerBuyOrders(player.getUUID());
+        List<VaultItemRecord> vault = db.getVaultItems(player.getUUID());
+        List<TradeHistoryRecord> history = db.getPlayerTradeHistory(player.getUUID(), 50);
+
+        List<OrderEntry> asks = new ArrayList<>(listings.size());
+        for (ListingRecord l : listings) {
+            asks.add(new OrderEntry(l.id(), l.sellerName(), l.itemId(), l.itemNbt() != null ? l.itemNbt() : "", l.priceCopper(), l.quantity(), l.createdAt()));
+        }
+
+        List<OrderEntry> bids = new ArrayList<>(buyOrders.size());
+        for (BuyOrderRecord b : buyOrders) {
+            bids.add(new OrderEntry(b.id(), b.buyerName(), b.itemId(), b.itemNbt() != null ? b.itemNbt() : "", b.priceCopper(), b.quantity(), b.createdAt()));
+        }
+
+        List<VaultEntry> vaultEntries = new ArrayList<>(vault.size());
+        for (VaultItemRecord v : vault) {
+            vaultEntries.add(new VaultEntry(v.id(), v.itemId(), v.itemNbt() != null ? v.itemNbt() : "", v.quantity(), v.source()));
+        }
+
+        List<TradeHistoryEntry> historyEntries = new ArrayList<>(history.size());
+        for (TradeHistoryRecord h : history) {
+            historyEntries.add(new TradeHistoryEntry(h.id(), h.itemId(), h.priceCopper(), h.quantity(), h.feeCopper(), h.isBuy(), h.counterpartyName(), h.timestamp() != null ? h.timestamp() : ""));
+        }
+
+        PacketDistributor.sendToPlayer(player, new SyncTransactionsS2C(asks, bids, vaultEntries, historyEntries));
     }
 
     public static void syncAccountAndCatalog(ServerPlayer player) {
         DatabaseManager db = DatabaseManager.getInstance();
         AccountSummary acc = db.getOrCreateAccount(player.getUUID(), player.getScoreboardName());
-        PacketDistributor.sendToPlayer(player, new SyncAccountS2C(acc.copperBalance(), acc.vaultItemCount(), acc.vaultCopperAmount()));
+        boolean licensed = db.isPlayerLicensed(player.getUUID());
+        PacketDistributor.sendToPlayer(player, new SyncAccountS2C(acc.copperBalance(), acc.vaultItemCount(), acc.vaultCopperAmount(), licensed));
         PacketDistributor.sendToPlayer(player, new SyncFavoritesS2C(new ArrayList<>(db.getPlayerFavorites(player.getUUID()))));
-    }
-
-    private static boolean removeOneItem(ServerPlayer player, Item item) {
-        for (int i = 0; i < player.getInventory().getContainerSize(); i++) {
-            ItemStack stack = player.getInventory().getItem(i);
-            if (!stack.isEmpty() && stack.is(item)) {
-                stack.shrink(1);
-                if (stack.isEmpty()) {
-                    player.getInventory().setItem(i, ItemStack.EMPTY);
-                }
-                return true;
-            }
-        }
-        return false;
-    }
-
-    private static int removeAllItems(ServerPlayer player, Item item) {
-        int removed = 0;
-        for (int i = 0; i < player.getInventory().getContainerSize(); i++) {
-            ItemStack stack = player.getInventory().getItem(i);
-            if (!stack.isEmpty() && stack.is(item)) {
-                removed += stack.getCount();
-                player.getInventory().setItem(i, ItemStack.EMPTY);
-            }
-        }
-        return removed;
     }
 
     private static void givePlayerItem(ServerPlayer player, ItemStack stack) {
@@ -489,49 +596,47 @@ public class ServerPayloadHandler {
     public static void handleBuyMasterOffer(BuyMasterOfferC2S payload, IPayloadContext context) {
         context.enqueueWork(() -> {
             if (!(context.player() instanceof ServerPlayer player)) return;
+            if (!hasMasterAccess(player)) {
+                player.sendSystemMessage(Component.literal("§c[Merchant Master] Stand near the Grand Merchant Master to perform registry transactions."));
+                return;
+            }
 
-            if (payload.offerId() == 1) { // Imperial Merchant License (64 Emerald Blocks)
-                DatabaseManager db = DatabaseManager.getInstance();
+            DatabaseManager db = DatabaseManager.getInstance();
+            if (payload.offerId() == 1) { // Imperial Merchant License (576 Emeralds / 64 Blocks)
                 if (db.isPlayerLicensed(player.getUUID())) {
-                    player.sendSystemMessage(Component.literal("§e[Merchant Master] You have already purchased and consumed an Imperial Merchant License! You are permanently recognized in our guild records."));
-                    return;
-                }
-
-                // Check if player is already carrying an unconsumed license deed
-                boolean hasUnconsumedDeed = false;
-                for (int i = 0; i < player.getInventory().getContainerSize(); i++) {
-                    if (player.getInventory().getItem(i).is(ModRegistry.MERCHANTS_LICENSE.get())) {
-                        hasUnconsumedDeed = true;
-                        break;
-                    }
-                }
-                if (hasUnconsumedDeed) {
-                    player.sendSystemMessage(Component.literal("§e[Merchant Master] You already possess an unconsumed Imperial Merchant License deed! Right-click with it in your hand to consume and activate it."));
-                    return;
-                }
-
-                if (EmeraldHelper.consumeEmeralds(player, 576)) {
-                    ItemStack license = com.omni.marketplace.item.MerchantsLicenseItem.createForPlayer(player);
-                    givePlayerItem(player, license);
-                    player.level().playSound(null, player.getX(), player.getY(), player.getZ(), SoundEvents.BOOK_PAGE_TURN, SoundSource.PLAYERS, 1.0F, 1.0F);
-                    player.sendSystemMessage(Component.literal("§6❖ [Grand Merchant Master] §aCongratulations! You have obtained an §6Imperial Merchant License§a deed! Right-click with it in your hand to consume and permanently activate your license."));
+                    player.sendSystemMessage(Component.literal("§e[Merchant Master] Your Imperial Merchant License is already permanently active!"));
                 } else {
-                    player.sendSystemMessage(Component.literal("§c[Merchant Master] You need 576 Emeralds in your pocket pouch (64 Emerald Blocks worth) to purchase the Imperial Merchant License!"));
+                    boolean hasUnconsumedDeed = false;
+                    for (int i = 0; i < player.getInventory().getContainerSize(); i++) {
+                        if (player.getInventory().getItem(i).is(ModRegistry.MERCHANTS_LICENSE.get())) {
+                            hasUnconsumedDeed = true;
+                            break;
+                        }
+                    }
+                    if (hasUnconsumedDeed) {
+                        player.sendSystemMessage(Component.literal("§e[Merchant Master] You already carry an unconsumed deed! Click 'Activate Deed' or right-click it in your hand."));
+                    } else if (EmeraldHelper.consumeEmeralds(player, 576)) {
+                        ItemStack license = com.omni.marketplace.item.MerchantsLicenseItem.createForPlayer(player);
+                        givePlayerItem(player, license);
+                        player.level().playSound(null, player.getX(), player.getY(), player.getZ(), SoundEvents.BOOK_PAGE_TURN, SoundSource.PLAYERS, 1.0F, 1.0F);
+                        player.sendSystemMessage(Component.literal("§6❖ [Grand Merchant Master] §aYou obtained an §6Imperial Merchant License§a deed! Click 'Activate Deed' or right-click it to activate."));
+                    } else {
+                        player.sendSystemMessage(Component.literal("§c[Merchant Master] You need 576 Emeralds (64 Blocks) across your pocket and bag!"));
+                    }
                 }
             } else if (payload.offerId() == 2) { // Trader's Dispatch Book (200 Emeralds)
                 if (EmeraldHelper.consumeEmeralds(player, 200)) {
                     ItemStack book = new ItemStack(ModRegistry.MARKETPLACE_TRANSCEIVER.get());
                     givePlayerItem(player, book);
                     player.level().playSound(null, player.getX(), player.getY(), player.getZ(), SoundEvents.EXPERIENCE_ORB_PICKUP, SoundSource.PLAYERS, 1.0F, 1.0F);
-                    player.sendSystemMessage(Component.literal("§6❖ [Grand Merchant Master] §aYou have purchased a §eTrader's Dispatch Book§a for 200 Emeralds! Use it anywhere to summon a personal Trading Post merchant."));
+                    player.sendSystemMessage(Component.literal("§6❖ [Grand Merchant Master] §aPurchased a §eTrader's Dispatch Book§a for 200 Emeralds!"));
                 } else {
-                    player.sendSystemMessage(Component.literal("§c[Merchant Master] You need 200 Emeralds in your pocket pouch (emerald counter) to purchase a Trader's Dispatch Book!"));
+                    player.sendSystemMessage(Component.literal("§c[Merchant Master] You need 200 Emeralds across your pocket and bag!"));
                 }
-            } else if (payload.offerId() == 3) { // Imperial Vault Expansion (Bank Space)
-                DatabaseManager db = DatabaseManager.getInstance();
+            } else if (payload.offerId() == 3) { // Imperial Vault Expansion
                 int currentRows = db.getBankRows(player.getUUID());
                 if (currentRows >= 6) {
-                    player.sendSystemMessage(Component.literal("§e[Merchant Master] Your Imperial Bank Vault is already at the maximum capacity (6 Rows / 54 Slots)!"));
+                    player.sendSystemMessage(Component.literal("§e[Merchant Master] Your Imperial Bank Vault is already at maximum capacity (6 Rows / 54 Slots)!"));
                 } else {
                     int cost = switch (currentRows) {
                         case 2 -> 300;
@@ -546,37 +651,71 @@ public class ServerPayloadHandler {
                         int newRows = db.getBankRows(player.getUUID());
                         player.level().playSound(null, player.getX(), player.getY(), player.getZ(), SoundEvents.PLAYER_LEVELUP, SoundSource.PLAYERS, 1.0F, 1.0F);
                         player.level().playSound(null, player.getX(), player.getY(), player.getZ(), SoundEvents.BUNDLE_DROP_CONTENTS, SoundSource.PLAYERS, 1.0F, 1.0F);
-                        player.sendSystemMessage(Component.literal("§6❖ [Grand Merchant Master] §aVault Expansion granted! Your Imperial Bank Vault has been upgraded to §e" + newRows + " Rows §a(" + (newRows * 9) + " Slots)."));
+                        player.sendSystemMessage(Component.literal("§6❖ [Grand Merchant Master] §aVault upgraded to §e" + newRows + " Rows §a(" + (newRows * 9) + " Slots)!"));
                     } else {
-                        player.sendSystemMessage(Component.literal("§c[Merchant Master] You need " + cost + " Emeralds in your pocket pouch (emerald counter) to purchase this Vault Expansion!"));
+                        player.sendSystemMessage(Component.literal("§c[Merchant Master] You need " + cost + " Emeralds across your pocket and bag!"));
+                    }
+                }
+            } else if (payload.offerId() == 4) { // Activate held unconsumed Merchant License deed directly from GUI
+                if (db.isPlayerLicensed(player.getUUID())) {
+                    player.sendSystemMessage(Component.literal("§e[Imperial Registry] Your license is already active!"));
+                } else {
+                    boolean found = false;
+                    for (int i = 0; i < player.getInventory().getContainerSize(); i++) {
+                        ItemStack s = player.getInventory().getItem(i);
+                        if (!s.isEmpty() && s.is(ModRegistry.MERCHANTS_LICENSE.get())) {
+                            if (!player.getAbilities().instabuild) {
+                                s.shrink(1);
+                                if (s.isEmpty()) player.getInventory().setItem(i, ItemStack.EMPTY);
+                            }
+                            found = true;
+                            break;
+                        }
+                    }
+                    if (found) {
+                        db.setPlayerLicensed(player.getUUID(), player.getScoreboardName(), true);
+                        player.level().playSound(null, player.getX(), player.getY(), player.getZ(), SoundEvents.UI_TOAST_CHALLENGE_COMPLETE, SoundSource.PLAYERS, 1.0F, 1.0F);
+                        player.level().playSound(null, player.getX(), player.getY(), player.getZ(), SoundEvents.PLAYER_LEVELUP, SoundSource.PLAYERS, 1.0F, 1.2F);
+                        if (player.level() instanceof ServerLevel sl) {
+                            sl.sendParticles(ParticleTypes.TOTEM_OF_UNDYING, player.getX(), player.getY() + 1.0, player.getZ(), 25, 0.4, 0.6, 0.4, 0.1);
+                        }
+                        player.inventoryMenu.broadcastFullState();
+                        player.sendSystemMessage(Component.literal("§6❖ [Imperial Registry] §aImperial Merchant License permanently activated!"));
+                    } else {
+                        player.sendSystemMessage(Component.literal("§c[Imperial Registry] No unconsumed Merchant License deed found in your inventory."));
                     }
                 }
             }
 
-            // Sync updated wealth to the open master screen
-            int totalEmeralds = EmeraldHelper.getTotalEmeralds(player);
-            int emeraldBlocks = EmeraldHelper.getEmeraldBlocks(player);
+            syncAccountAndCatalog(player);
+            int pocketEmeralds = EmeraldHelper.getPocketEmeralds(player);
+            int bagEmeralds = EmeraldHelper.getRawEmeralds(player) + (EmeraldHelper.getEmeraldBlockItems(player) * 9);
+            int vaultEmeralds = EmeraldHelper.getVaultEmeralds(player);
             boolean hasLicense = LicenseHelper.hasLicense(player);
-            int bankRows = DatabaseManager.getInstance().getBankRows(player.getUUID());
-            PacketDistributor.sendToPlayer(player, new OpenMerchantMasterS2C(totalEmeralds, emeraldBlocks, hasLicense, bankRows));
+            int bankRows = db.getBankRows(player.getUUID());
+            PacketDistributor.sendToPlayer(player, new OpenMerchantMasterS2C(pocketEmeralds, bagEmeralds, vaultEmeralds, hasLicense, bankRows));
         });
     }
 
     public static void handleIncinerateItem(IncinerateCarriedItemC2S payload, IPayloadContext context) {
         context.enqueueWork(() -> {
             if (context.player() instanceof ServerPlayer player) {
-                if (player.containerMenu instanceof com.omni.marketplace.bank.BankMenu bankMenu) {
+                if (player.containerMenu instanceof com.omni.marketplace.bank.BankMenu bankMenu && bankMenu.stillValid(player)) {
                     ItemStack carried = bankMenu.getCarried();
                     if (!carried.isEmpty()) {
+                        if (carried.is(ModRegistry.MERCHANTS_LICENSE.get())) {
+                            player.sendSystemMessage(Component.literal("§c[Vault Incinerator] The soulbound Merchant License cannot be destroyed!"));
+                            return;
+                        }
                         String itemName = carried.getHoverName().getString();
                         int count = carried.getCount();
                         bankMenu.setCarried(ItemStack.EMPTY);
                         player.containerMenu.broadcastChanges();
                         player.level().playSound(null, player.getX(), player.getY(), player.getZ(),
                                 SoundEvents.LAVA_EXTINGUISH, SoundSource.PLAYERS, 0.9F, 1.2F);
-                        player.sendSystemMessage(Component.literal("§c[Vault Incinerator] §e" + itemName + " x" + count + " §cwas permanently incinerated and deleted! §7(Reminder: Once destroyed, items are permanently deleted.)"));
+                        player.sendSystemMessage(Component.literal("§c[Vault Incinerator] §e" + itemName + " x" + count + " §cwas permanently incinerated!"));
                     } else {
-                        player.sendSystemMessage(Component.literal("§e[Vault Incinerator] §7Pick up an item with your cursor and click the Incinerator to destroy it. §c(Reminder: Once destroyed, it will be permanently deleted!)"));
+                        player.sendSystemMessage(Component.literal("§e[Vault Incinerator] §7Pick up an item with your cursor and click the Incinerator to destroy it."));
                     }
                 }
             }
@@ -586,38 +725,39 @@ public class ServerPayloadHandler {
     public static void handleBankEmeraldAction(BankEmeraldActionC2S payload, IPayloadContext context) {
         context.enqueueWork(() -> {
             if (!(context.player() instanceof ServerPlayer player)) return;
+            if (!(player.containerMenu instanceof com.omni.marketplace.bank.BankMenu bankMenu && bankMenu.stillValid(player))) {
+                return;
+            }
             DatabaseManager db = DatabaseManager.getInstance();
 
-            // First check if carried item on cursor has emeralds or blocks
-            if (player.containerMenu instanceof com.omni.marketplace.bank.BankMenu bankMenu) {
-                ItemStack carried = bankMenu.getCarried();
-                if (!carried.isEmpty()) {
-                    if (carried.is(Items.EMERALD)) {
-                        int count = carried.getCount();
-                        int dep = db.depositDirectToVault(player.getUUID(), count);
-                        if (dep > 0) {
-                            carried.shrink(dep);
-                            if (carried.isEmpty()) bankMenu.setCarried(ItemStack.EMPTY);
-                            player.containerMenu.broadcastChanges();
-                            player.level().playSound(null, player.getX(), player.getY(), player.getZ(),
-                                    SoundEvents.EXPERIENCE_ORB_PICKUP, SoundSource.PLAYERS, 0.8F, 1.2F);
-                            player.sendSystemMessage(Component.literal("§6❖ [Imperial Vault] §aDeposited §e" + dep + " Emeralds §afrom cursor into Vault Reserve! (Total: §e" + String.format("%,d", db.getVaultEmeralds(player.getUUID())) + " §7/ §e9,999,999§7)"));
-                            EmeraldHelper.syncEmeralds(player);
-                            return;
-                        }
-                    } else if (carried.is(Items.EMERALD_BLOCK)) {
-                        int count = carried.getCount();
-                        int depBlocks = db.depositDirectToVault(player.getUUID(), count * 9) / 9;
-                        if (depBlocks > 0) {
-                            carried.shrink(depBlocks);
-                            if (carried.isEmpty()) bankMenu.setCarried(ItemStack.EMPTY);
-                            player.containerMenu.broadcastChanges();
-                            player.level().playSound(null, player.getX(), player.getY(), player.getZ(),
-                                    SoundEvents.EXPERIENCE_ORB_PICKUP, SoundSource.PLAYERS, 0.8F, 1.2F);
-                            player.sendSystemMessage(Component.literal("§6❖ [Imperial Vault] §aDeposited §e" + (depBlocks * 9) + " Emeralds §a(" + depBlocks + " Blocks) from cursor into Vault Reserve! (Total: §e" + String.format("%,d", db.getVaultEmeralds(player.getUUID())) + " §7/ §e9,999,999§7)"));
-                            EmeraldHelper.syncEmeralds(player);
-                            return;
-                        }
+            // Check if carried item on cursor has emeralds or blocks
+            ItemStack carried = bankMenu.getCarried();
+            if (!carried.isEmpty()) {
+                if (carried.is(Items.EMERALD)) {
+                    int count = carried.getCount();
+                    int dep = db.depositDirectToVault(player.getUUID(), count);
+                    if (dep > 0) {
+                        carried.shrink(dep);
+                        if (carried.isEmpty()) bankMenu.setCarried(ItemStack.EMPTY);
+                        player.containerMenu.broadcastChanges();
+                        player.level().playSound(null, player.getX(), player.getY(), player.getZ(),
+                                SoundEvents.EXPERIENCE_ORB_PICKUP, SoundSource.PLAYERS, 0.8F, 1.2F);
+                        player.sendSystemMessage(Component.literal("§6❖ [Imperial Vault] §aDeposited §e" + dep + " Emeralds §afrom cursor into Vault Reserve! (Total: §e" + String.format("%,d", db.getVaultEmeralds(player.getUUID())) + " §7/ §e9,999,999§7)"));
+                        EmeraldHelper.syncEmeralds(player);
+                        return;
+                    }
+                } else if (carried.is(Items.EMERALD_BLOCK)) {
+                    int count = carried.getCount();
+                    int depBlocks = db.depositDirectToVault(player.getUUID(), count * 9) / 9;
+                    if (depBlocks > 0) {
+                        carried.shrink(depBlocks);
+                        if (carried.isEmpty()) bankMenu.setCarried(ItemStack.EMPTY);
+                        player.containerMenu.broadcastChanges();
+                        player.level().playSound(null, player.getX(), player.getY(), player.getZ(),
+                                SoundEvents.EXPERIENCE_ORB_PICKUP, SoundSource.PLAYERS, 0.8F, 1.2F);
+                        player.sendSystemMessage(Component.literal("§6❖ [Imperial Vault] §aDeposited §e" + (depBlocks * 9) + " Emeralds §a(" + depBlocks + " Blocks) from cursor into Vault Reserve! (Total: §e" + String.format("%,d", db.getVaultEmeralds(player.getUUID())) + " §7/ §e9,999,999§7)"));
+                        EmeraldHelper.syncEmeralds(player);
+                        return;
                     }
                 }
             }
@@ -629,13 +769,10 @@ public class ServerPayloadHandler {
                 case 0 -> { // Deposit ALL pocket emeralds AND excess inventory emeralds into vault (up to 9,999,999)
                     int totalDeposited = 0;
 
-                    // 1. Deposit from pocket
                     if (currentPocket > 0) {
-                        int depPocket = db.depositEmeraldsToVault(player.getUUID(), currentPocket);
-                        totalDeposited += depPocket;
+                        totalDeposited += db.depositEmeraldsToVault(player.getUUID(), currentPocket);
                     }
 
-                    // 2. Deposit excess physical emeralds or blocks from player inventory into vault reserve
                     int vaultSpace = 9_999_999 - db.getVaultEmeralds(player.getUUID());
                     if (vaultSpace > 0) {
                         int invAbsorbed = 0;
@@ -733,7 +870,7 @@ public class ServerPayloadHandler {
                 ItemStack dropStack = new ItemStack(Items.EMERALD, toDrop);
                 net.minecraft.world.entity.item.ItemEntity itemEntity = player.drop(dropStack, false, false);
                 if (itemEntity != null) {
-                    itemEntity.setPickUpDelay(40); // 2 second delay so player doesn't instantly reabsorb it
+                    itemEntity.setPickUpDelay(40);
                     itemEntity.setThrower(player);
                 }
                 player.level().playSound(null, player.getX(), player.getY(), player.getZ(),
@@ -743,5 +880,4 @@ public class ServerPayloadHandler {
             }
         });
     }
-
 }

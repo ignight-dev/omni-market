@@ -25,51 +25,31 @@ import java.util.Collections;
 public class MarketplaceCommands {
 
     public static void register(CommandDispatcher<CommandSourceStack> dispatcher) {
-        dispatcher.register(
-            Commands.literal("market")
-                .executes(MarketplaceCommands::checkBalance)
-                .then(Commands.literal("balance").executes(MarketplaceCommands::checkBalance))
-                .then(Commands.literal("check").executes(MarketplaceCommands::checkBalance))
-                .then(Commands.literal("open").executes(MarketplaceCommands::openMarket))
-                .then(Commands.literal("vault").executes(MarketplaceCommands::claimVault))
-                .then(Commands.literal("claim").executes(MarketplaceCommands::claimVault))
-                .then(buildAdminNode())
-        );
-
-        dispatcher.register(
-            Commands.literal("marketplace")
-                .executes(MarketplaceCommands::checkBalance)
-                .then(Commands.literal("balance").executes(MarketplaceCommands::checkBalance))
-                .then(Commands.literal("check").executes(MarketplaceCommands::checkBalance))
-                .then(Commands.literal("open").executes(MarketplaceCommands::openMarket))
-                .then(Commands.literal("vault").executes(MarketplaceCommands::claimVault))
-                .then(Commands.literal("claim").executes(MarketplaceCommands::claimVault))
-                .then(buildAdminNode())
-        );
-
-        dispatcher.register(
-            Commands.literal("tradingpost")
-                .executes(MarketplaceCommands::checkBalance)
-                .then(Commands.literal("balance").executes(MarketplaceCommands::checkBalance))
-                .then(Commands.literal("check").executes(MarketplaceCommands::checkBalance))
-                .then(Commands.literal("open").executes(MarketplaceCommands::openMarket))
-                .then(Commands.literal("vault").executes(MarketplaceCommands::claimVault))
-                .then(Commands.literal("claim").executes(MarketplaceCommands::claimVault))
-                .then(buildAdminNode())
-        );
-
+        dispatcher.register(buildMarketRoot("market"));
+        dispatcher.register(buildMarketRoot("marketplace"));
+        dispatcher.register(buildMarketRoot("tradingpost"));
         dispatcher.register(
             Commands.literal("omni")
-                .then(Commands.literal("market")
-                    .executes(MarketplaceCommands::checkBalance)
-                    .then(Commands.literal("balance").executes(MarketplaceCommands::checkBalance))
-                    .then(Commands.literal("check").executes(MarketplaceCommands::checkBalance))
-                    .then(Commands.literal("open").executes(MarketplaceCommands::openMarket))
-                    .then(Commands.literal("vault").executes(MarketplaceCommands::claimVault))
-                    .then(Commands.literal("claim").executes(MarketplaceCommands::claimVault))
-                    .then(buildAdminNode())
-                )
+                .then(buildMarketRoot("market"))
         );
+    }
+
+    private static LiteralArgumentBuilder<CommandSourceStack> buildMarketRoot(String literal) {
+        return Commands.literal(literal)
+            .executes(MarketplaceCommands::checkBalance)
+            .then(Commands.literal("balance").executes(MarketplaceCommands::checkBalance))
+            .then(Commands.literal("check").executes(MarketplaceCommands::checkBalance))
+            .then(Commands.literal("open").executes(MarketplaceCommands::openMarket))
+            .then(Commands.literal("vault").executes(MarketplaceCommands::claimVault))
+            .then(Commands.literal("claim").executes(MarketplaceCommands::claimVault))
+            .then(buildAdminNode());
+    }
+
+    private static boolean isNearMerchant(ServerPlayer player) {
+        return !player.level().getEntitiesOfClass(
+                TradingPostMerchantEntity.class,
+                player.getBoundingBox().inflate(6.0D)
+        ).isEmpty();
     }
 
     private static int checkBalance(CommandContext<CommandSourceStack> context) {
@@ -96,11 +76,10 @@ public class MarketplaceCommands {
 
     private static int openMarket(CommandContext<CommandSourceStack> context) {
         if (context.getSource().getEntity() instanceof ServerPlayer player) {
-            // Check if player has operator permission (level 2) to bypass in-person requirement
-            if (context.getSource().hasPermission(2)) {
-                return adminForceOpen(context);
+            if (context.getSource().hasPermission(2) || isNearMerchant(player)) {
+                return openMarketScreenFor(player, context.getSource().hasPermission(2));
             } else {
-                player.sendSystemMessage(Component.literal("§cRemote market access is unavailable! You must visit a §6Trading Post Merchant §cin person, or summon one using a §eMarketplace Transceiver§c."));
+                player.sendSystemMessage(Component.literal("§cRemote market access is unavailable! Stand near a §6Trading Post Merchant §cor summon one using a §eTrader's Dispatch Book§c."));
                 return 0;
             }
         } else {
@@ -111,8 +90,7 @@ public class MarketplaceCommands {
 
     private static int claimVault(CommandContext<CommandSourceStack> context) {
         if (context.getSource().getEntity() instanceof ServerPlayer player) {
-            // Check if player has operator permission (level 2) to bypass in-person requirement
-            if (context.getSource().hasPermission(2)) {
+            if (context.getSource().hasPermission(2) || isNearMerchant(player)) {
                 DatabaseManager db = DatabaseManager.getInstance();
                 DatabaseManager.VaultClaimResult res = db.claimAllVault(player, player.level().registryAccess());
                 if (res.itemsClaimed() > 0 || res.coinsClaimed() > 0) {
@@ -125,9 +103,10 @@ public class MarketplaceCommands {
                 if (res.inventoryFull()) {
                     player.sendSystemMessage(Component.translatable("message.omni_marketplace.inventory_full_vault", res.itemsRemaining()));
                 }
+                com.omni.marketplace.network.ServerPayloadHandler.syncAccountAndCatalog(player);
                 return 1;
             } else {
-                player.sendSystemMessage(Component.literal("§cRemote vault claiming is unavailable! You must visit a §6Trading Post Merchant §cin person to withdraw goods from your Guild Vault."));
+                player.sendSystemMessage(Component.literal("§cRemote vault claiming is unavailable! Stand near a §6Trading Post Merchant §cto withdraw goods from your Guild Vault."));
                 return 0;
             }
         }
@@ -136,14 +115,21 @@ public class MarketplaceCommands {
 
     private static int adminForceOpen(CommandContext<CommandSourceStack> context) {
         if (context.getSource().getEntity() instanceof ServerPlayer player) {
-            DatabaseManager db = DatabaseManager.getInstance();
-            AccountSummary acc = db.getOrCreateAccount(player.getUUID(), player.getScoreboardName());
-            PacketDistributor.sendToPlayer(player, new OpenMarketplaceS2C(acc.copperBalance(), acc.vaultItemCount(), acc.vaultCopperAmount()));
-            PacketDistributor.sendToPlayer(player, new com.omni.marketplace.network.MarketPackets.SyncFavoritesS2C(new java.util.ArrayList<>(db.getPlayerFavorites(player.getUUID()))));
-            player.sendSystemMessage(Component.literal("§d[Admin] Opened Trading Post GUI."));
-            return 1;
+            return openMarketScreenFor(player, true);
         }
         return 0;
+    }
+
+    private static int openMarketScreenFor(ServerPlayer player, boolean adminNotice) {
+        DatabaseManager db = DatabaseManager.getInstance();
+        AccountSummary acc = db.getOrCreateAccount(player.getUUID(), player.getScoreboardName());
+        boolean licensed = db.isPlayerLicensed(player.getUUID());
+        PacketDistributor.sendToPlayer(player, new OpenMarketplaceS2C(acc.copperBalance(), acc.vaultItemCount(), acc.vaultCopperAmount(), licensed));
+        PacketDistributor.sendToPlayer(player, new com.omni.marketplace.network.MarketPackets.SyncFavoritesS2C(new java.util.ArrayList<>(db.getPlayerFavorites(player.getUUID()))));
+        if (adminNotice) {
+            player.sendSystemMessage(Component.literal("§d[Admin] Opened Trading Post GUI."));
+        }
+        return 1;
     }
 
     private static int adminSpawnMerchant(CommandContext<CommandSourceStack> context) {

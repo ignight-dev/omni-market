@@ -26,6 +26,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.*;
 import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.locks.ReentrantLock;
 
 public class DatabaseManager {
@@ -34,6 +35,11 @@ public class DatabaseManager {
 
     private Connection connection;
     private final ReentrantLock lock = new ReentrantLock();
+    private int transactionDepth = 0;
+
+    private final Map<UUID, Boolean> licenseCache = new ConcurrentHashMap<>();
+    private final Map<UUID, Integer> pocketEmeraldCache = new ConcurrentHashMap<>();
+    private final Map<UUID, Integer> vaultEmeraldCache = new ConcurrentHashMap<>();
 
     public static DatabaseManager getInstance() {
         return INSTANCE;
@@ -41,9 +47,56 @@ public class DatabaseManager {
 
     private DatabaseManager() {}
 
+    @FunctionalInterface
+    private interface SqlWork<T> {
+        T run() throws SQLException;
+    }
+
+    private <T> T inTransaction(SqlWork<T> work) throws SQLException {
+        boolean outermost = (transactionDepth == 0);
+        if (outermost) {
+            connection.setAutoCommit(false);
+        }
+        transactionDepth++;
+        try {
+            T result = work.run();
+            if (outermost) {
+                connection.commit();
+            }
+            return result;
+        } catch (Throwable t) {
+            if (outermost) {
+                try {
+                    connection.rollback();
+                } catch (SQLException rollbackEx) {
+                    LOGGER.error("Failed to rollback SQLite transaction", rollbackEx);
+                }
+            }
+            if (t instanceof SQLException sqlEx) throw sqlEx;
+            throw new SQLException("Transaction aborted", t);
+        } finally {
+            transactionDepth--;
+            if (outermost) {
+                try {
+                    connection.setAutoCommit(true);
+                } catch (SQLException ex) {
+                    LOGGER.error("Failed to restore autoCommit=true", ex);
+                }
+            }
+        }
+    }
+
+    private void clearCaches() {
+        licenseCache.clear();
+        pocketEmeraldCache.clear();
+        vaultEmeraldCache.clear();
+    }
+
     public void initialize(Path worldDirectory) {
         lock.lock();
         try {
+            clearCaches();
+            transactionDepth = 0;
             if (connection != null && !connection.isClosed()) {
                 connection.close();
             }
@@ -209,6 +262,8 @@ public class DatabaseManager {
     public void close() {
         lock.lock();
         try {
+            clearCaches();
+            transactionDepth = 0;
             if (connection != null && !connection.isClosed()) {
                 connection.close();
                 LOGGER.info("Omni Marketplace database connection closed.");
@@ -220,6 +275,13 @@ public class DatabaseManager {
         }
     }
 
+    public void evictPlayerCache(UUID uuid) {
+        if (uuid == null) return;
+        licenseCache.remove(uuid);
+        pocketEmeraldCache.remove(uuid);
+        vaultEmeraldCache.remove(uuid);
+    }
+
     /* ========================================================================= */
     /* Account & Wallet Operations                                               */
     /* ========================================================================= */
@@ -227,13 +289,26 @@ public class DatabaseManager {
     public AccountSummary getOrCreateAccount(UUID uuid, String name) {
         lock.lock();
         try {
-            String selectSql = "SELECT copper_balance FROM accounts WHERE uuid = ?";
+            String safeName = (name != null && !name.isBlank()) ? name : "Player";
+            String selectSql = "SELECT player_name, copper_balance, is_licensed, pocket_emeralds, vault_emeralds FROM accounts WHERE uuid = ?";
             try (PreparedStatement pstmt = connection.prepareStatement(selectSql)) {
                 pstmt.setString(1, uuid.toString());
                 ResultSet rs = pstmt.executeQuery();
                 if (rs.next()) {
+                    String existingName = rs.getString("player_name");
                     long balance = rs.getLong("copper_balance");
-                    return buildAccountSummary(uuid, name, balance);
+                    licenseCache.put(uuid, rs.getInt("is_licensed") == 1);
+                    pocketEmeraldCache.put(uuid, Math.max(0, Math.min(999, rs.getInt("pocket_emeralds"))));
+                    vaultEmeraldCache.put(uuid, Math.max(0, Math.min(9_999_999, rs.getInt("vault_emeralds"))));
+
+                    if (!safeName.equals(existingName) && !"Player".equals(safeName)) {
+                        try (PreparedStatement up = connection.prepareStatement("UPDATE accounts SET player_name = ? WHERE uuid = ?")) {
+                            up.setString(1, safeName);
+                            up.setString(2, uuid.toString());
+                            up.executeUpdate();
+                        }
+                    }
+                    return buildAccountSummary(uuid, safeName, balance);
                 }
             }
 
@@ -241,11 +316,14 @@ public class DatabaseManager {
             String insertSql = "INSERT INTO accounts (uuid, player_name, copper_balance) VALUES (?, ?, 0)";
             try (PreparedStatement pstmt = connection.prepareStatement(insertSql)) {
                 pstmt.setString(1, uuid.toString());
-                pstmt.setString(2, name);
+                pstmt.setString(2, safeName);
                 pstmt.executeUpdate();
             }
+            licenseCache.put(uuid, false);
+            pocketEmeraldCache.put(uuid, 0);
+            vaultEmeraldCache.put(uuid, 0);
 
-            return buildAccountSummary(uuid, name, 0L);
+            return buildAccountSummary(uuid, safeName, 0L);
         } catch (SQLException e) {
             LOGGER.error("Error in getOrCreateAccount for {}", uuid, e);
             return new AccountSummary(uuid, name, 0L, 0, 0L);
@@ -255,18 +333,24 @@ public class DatabaseManager {
     }
 
     public boolean isPlayerLicensed(UUID uuid) {
+        if (uuid == null) return false;
+        Boolean cached = licenseCache.get(uuid);
+        if (cached != null) return cached;
+
         lock.lock();
         try {
+            cached = licenseCache.get(uuid);
+            if (cached != null) return cached;
+
             String sql = "SELECT is_licensed FROM accounts WHERE uuid = ?";
             try (PreparedStatement pstmt = connection.prepareStatement(sql)) {
                 pstmt.setString(1, uuid.toString());
                 try (ResultSet rs = pstmt.executeQuery()) {
-                    if (rs.next()) {
-                        return rs.getInt("is_licensed") == 1;
-                    }
+                    boolean licensed = rs.next() && rs.getInt("is_licensed") == 1;
+                    licenseCache.put(uuid, licensed);
+                    return licensed;
                 }
             }
-            return false;
         } catch (SQLException e) {
             LOGGER.error("Error checking isPlayerLicensed for {}", uuid, e);
             return false;
@@ -285,6 +369,7 @@ public class DatabaseManager {
                 pstmt.setString(2, uuid.toString());
                 pstmt.executeUpdate();
             }
+            licenseCache.put(uuid, licensed);
         } catch (SQLException e) {
             LOGGER.error("Error setting isPlayerLicensed for {}", uuid, e);
         } finally {
@@ -298,6 +383,7 @@ public class DatabaseManager {
             String sql = "UPDATE accounts SET is_licensed = 0";
             try (Statement stmt = connection.createStatement()) {
                 int affected = stmt.executeUpdate(sql);
+                licenseCache.clear();
                 LOGGER.info("Reset merchant licenses for {} accounts in database.", affected);
                 return affected;
             }
@@ -316,6 +402,7 @@ public class DatabaseManager {
             try (PreparedStatement pstmt = connection.prepareStatement(sql)) {
                 pstmt.setString(1, name);
                 int affected = pstmt.executeUpdate();
+                licenseCache.clear();
                 LOGGER.info("Reset merchant license for account name '{}', affected: {}", name, affected);
                 return affected > 0;
             }
@@ -413,71 +500,79 @@ public class DatabaseManager {
 
         lock.lock();
         try {
-            long listingFee = CurrencyUtils.calculateListingFee(unitPrice, quantity);
-            if (!withdrawCopper(sellerUuid, listingFee)) {
-                return new ListingResult(false, "Insufficient copper to pay the 5% listing fee (" + CurrencyUtils.format(listingFee) + ").", quantity);
-            }
+            return inTransaction(() -> {
+                long listingFee = CurrencyUtils.calculateListingFee(unitPrice, quantity);
+                if (!withdrawCopper(sellerUuid, listingFee)) {
+                    return new ListingResult(false, "Insufficient copper to pay the 5% listing fee (" + CurrencyUtils.format(listingFee) + ").", quantity);
+                }
 
-            int remaining = quantity;
+                int remaining = quantity;
 
-            // Check if there are matching buy orders (instant match!)
-            // Exclude seller's own buy orders to prevent self-trading / fee burn
-            String matchSql = "SELECT id, buyer_uuid, buyer_name, price_copper, quantity FROM buy_orders " +
-                    "WHERE item_id = ? AND price_copper >= ? AND buyer_uuid != ? ORDER BY price_copper DESC, id ASC";
+                // Check if there are matching buy orders (instant match!)
+                // Exclude seller's own buy orders to prevent self-trading / fee burn
+                String matchSql = "SELECT id, buyer_uuid, buyer_name, price_copper, quantity FROM buy_orders " +
+                        "WHERE item_id = ? AND price_copper >= ? AND buyer_uuid != ? ORDER BY price_copper DESC, id ASC";
 
-            try (PreparedStatement matchStmt = connection.prepareStatement(matchSql)) {
-                matchStmt.setString(1, itemId);
-                matchStmt.setLong(2, unitPrice);
-                matchStmt.setString(3, sellerUuid.toString());
-                ResultSet rs = matchStmt.executeQuery();
+                try (PreparedStatement matchStmt = connection.prepareStatement(matchSql)) {
+                    matchStmt.setString(1, itemId);
+                    matchStmt.setLong(2, unitPrice);
+                    matchStmt.setString(3, sellerUuid.toString());
+                    ResultSet rs = matchStmt.executeQuery();
 
-                while (rs.next() && remaining > 0) {
-                    long buyOrderId = rs.getLong("id");
-                    UUID buyerUuid = UUID.fromString(rs.getString("buyer_uuid"));
-                    long buyerPrice = rs.getLong("price_copper");
-                    int buyerQty = rs.getInt("quantity");
+                    while (rs.next() && remaining > 0) {
+                        long buyOrderId = rs.getLong("id");
+                        UUID buyerUuid = UUID.fromString(rs.getString("buyer_uuid"));
+                        long buyerPrice = rs.getLong("price_copper");
+                        int buyerQty = rs.getInt("quantity");
 
-                    int tradeQty = Math.min(remaining, buyerQty);
-                    long tradeRevenue = buyerPrice * (long) tradeQty;
-                    long exchangeFee = CurrencyUtils.calculateExchangeFee(buyerPrice, tradeQty);
-                    long sellerNet = tradeRevenue - exchangeFee;
+                        int tradeQty = Math.min(remaining, buyerQty);
+                        long tradeRevenue = buyerPrice * (long) tradeQty;
+                        long exchangeFee = CurrencyUtils.calculateExchangeFee(buyerPrice, tradeQty);
+                        long sellerNet = tradeRevenue - exchangeFee;
 
-                    // Deliver items to buyer's vault
-                    addVaultItem(buyerUuid, itemId, itemNbt, tradeQty, "Buy Order Filled");
+                        // Deliver items to buyer's vault
+                        addVaultItem(buyerUuid, itemId, itemNbt, tradeQty, "Buy Order Filled");
 
-                    // Deliver seller net earnings to seller's vault
-                    addVaultCurrency(sellerUuid, sellerNet);
+                        // Deliver seller net earnings to seller's vault
+                        addVaultCurrency(sellerUuid, sellerNet);
 
-                    // Update or remove buy order
-                    if (buyerQty <= tradeQty) {
-                        deleteBuyOrder(buyOrderId);
-                    } else {
-                        updateBuyOrderQuantity(buyOrderId, buyerQty - tradeQty);
+                        // Update or remove buy order
+                        if (buyerQty <= tradeQty) {
+                            deleteBuyOrder(buyOrderId);
+                        } else {
+                            updateBuyOrderQuantity(buyOrderId, buyerQty - tradeQty);
+                        }
+
+                        // Record trade
+                        recordTrade(itemId, buyerPrice, tradeQty, exchangeFee, buyerUuid, sellerUuid, "MATCH_SELL_INTO_BID");
+                        remaining -= tradeQty;
                     }
-
-                    // Record trade
-                    recordTrade(itemId, buyerPrice, tradeQty, exchangeFee, buyerUuid, sellerUuid, "MATCH_SELL_INTO_BID");
-                    remaining -= tradeQty;
                 }
-            }
 
-            // If any quantity is not matched, place it on the market listings
-            if (remaining > 0) {
-                String insertListing = "INSERT INTO listings (seller_uuid, seller_name, item_id, item_nbt, price_copper, quantity) VALUES (?, ?, ?, ?, ?, ?)";
-                try (PreparedStatement pstmt = connection.prepareStatement(insertListing)) {
-                    pstmt.setString(1, sellerUuid.toString());
-                    pstmt.setString(2, sellerName);
-                    pstmt.setString(3, itemId);
-                    pstmt.setString(4, itemNbt);
-                    pstmt.setLong(5, unitPrice);
-                    pstmt.setInt(6, remaining);
-                    pstmt.executeUpdate();
+                // If any quantity is not matched, place it on the market listings
+                if (remaining > 0) {
+                    String insertListing = "INSERT INTO listings (seller_uuid, seller_name, item_id, item_nbt, price_copper, quantity) VALUES (?, ?, ?, ?, ?, ?)";
+                    try (PreparedStatement pstmt = connection.prepareStatement(insertListing)) {
+                        pstmt.setString(1, sellerUuid.toString());
+                        pstmt.setString(2, sellerName);
+                        pstmt.setString(3, itemId);
+                        pstmt.setString(4, itemNbt);
+                        pstmt.setLong(5, unitPrice);
+                        pstmt.setInt(6, remaining);
+                        pstmt.executeUpdate();
+                    }
                 }
-            }
 
-            recordItemDiscovery(itemId, sellerName);
+                recordItemDiscovery(itemId, sellerName);
 
-            return new ListingResult(true, "Listing placed successfully! Listing fee paid: " + CurrencyUtils.format(listingFee), remaining);
+                int filled = quantity - remaining;
+                String msg = filled > 0 && remaining == 0
+                        ? "Matched " + filled + " units into active buy orders! Listing fee: " + CurrencyUtils.format(listingFee)
+                        : (filled > 0
+                        ? "Matched " + filled + " units and listed " + remaining + " remaining! Fee: " + CurrencyUtils.format(listingFee)
+                        : "Listing placed successfully! Listing fee paid: " + CurrencyUtils.format(listingFee));
+                return new ListingResult(true, msg, remaining);
+            });
         } catch (SQLException e) {
             LOGGER.error("Error creating sell listing", e);
             return new ListingResult(false, "Database error creating listing.", quantity);
@@ -506,76 +601,84 @@ public class DatabaseManager {
 
         lock.lock();
         try {
-            long totalCost = unitPrice * (long) quantity;
-            if (!withdrawCopper(buyerUuid, totalCost)) {
-                return new ListingResult(false, "Insufficient copper to escrow buy order (" + CurrencyUtils.format(totalCost) + ").", quantity);
-            }
-
-            int remaining = quantity;
-
-            // Check if there are matching sell listings (instant match!)
-            // Exclude buyer's own listings to prevent self-trading / fee burn
-            String matchSql = "SELECT id, seller_uuid, seller_name, price_copper, quantity, item_nbt FROM listings " +
-                    "WHERE item_id = ? AND price_copper <= ? AND seller_uuid != ? ORDER BY price_copper ASC, id ASC";
-
-            try (PreparedStatement matchStmt = connection.prepareStatement(matchSql)) {
-                matchStmt.setString(1, itemId);
-                matchStmt.setLong(2, unitPrice);
-                matchStmt.setString(3, buyerUuid.toString());
-                ResultSet rs = matchStmt.executeQuery();
-
-                while (rs.next() && remaining > 0) {
-                    long listingId = rs.getLong("id");
-                    UUID sellerUuid = UUID.fromString(rs.getString("seller_uuid"));
-                    long sellPrice = rs.getLong("price_copper");
-                    int sellQty = rs.getInt("quantity");
-                    String actualNbt = rs.getString("item_nbt");
-
-                    int tradeQty = Math.min(remaining, sellQty);
-                    long tradeCost = sellPrice * (long) tradeQty;
-                    long exchangeFee = CurrencyUtils.calculateExchangeFee(sellPrice, tradeQty);
-                    long sellerNet = tradeCost - exchangeFee;
-
-                    // If ask was cheaper than buyer's maximum unitPrice, refund difference to buyer's vault
-                    long difference = (unitPrice - sellPrice) * (long) tradeQty;
-                    if (difference > 0) {
-                        addVaultCurrency(buyerUuid, difference);
-                    }
-
-                    // Deliver items to buyer's vault
-                    addVaultItem(buyerUuid, itemId, actualNbt, tradeQty, "Instant Buy Matched");
-
-                    // Deliver seller net earnings to seller's vault
-                    addVaultCurrency(sellerUuid, sellerNet);
-
-                    // Update or remove listing
-                    if (sellQty <= tradeQty) {
-                        deleteListing(listingId);
-                    } else {
-                        updateListingQuantity(listingId, sellQty - tradeQty);
-                    }
-
-                    // Record trade
-                    recordTrade(itemId, sellPrice, tradeQty, exchangeFee, buyerUuid, sellerUuid, "MATCH_BID_INTO_ASK");
-                    remaining -= tradeQty;
+            return inTransaction(() -> {
+                long totalCost = unitPrice * (long) quantity;
+                if (!withdrawCopper(buyerUuid, totalCost)) {
+                    return new ListingResult(false, "Insufficient copper to escrow buy order (" + CurrencyUtils.format(totalCost) + ").", quantity);
                 }
-            }
 
-            // If remaining quantity, store in buy_orders table
-            if (remaining > 0) {
-                String insertBuyOrder = "INSERT INTO buy_orders (buyer_uuid, buyer_name, item_id, item_nbt, price_copper, quantity) VALUES (?, ?, ?, ?, ?, ?)";
-                try (PreparedStatement pstmt = connection.prepareStatement(insertBuyOrder)) {
-                    pstmt.setString(1, buyerUuid.toString());
-                    pstmt.setString(2, buyerName);
-                    pstmt.setString(3, itemId);
-                    pstmt.setString(4, itemNbt);
-                    pstmt.setLong(5, unitPrice);
-                    pstmt.setInt(6, remaining);
-                    pstmt.executeUpdate();
+                int remaining = quantity;
+
+                // Check if there are matching sell listings (instant match!)
+                // Exclude buyer's own listings to prevent self-trading / fee burn
+                String matchSql = "SELECT id, seller_uuid, seller_name, price_copper, quantity, item_nbt FROM listings " +
+                        "WHERE item_id = ? AND price_copper <= ? AND seller_uuid != ? ORDER BY price_copper ASC, id ASC";
+
+                try (PreparedStatement matchStmt = connection.prepareStatement(matchSql)) {
+                    matchStmt.setString(1, itemId);
+                    matchStmt.setLong(2, unitPrice);
+                    matchStmt.setString(3, buyerUuid.toString());
+                    ResultSet rs = matchStmt.executeQuery();
+
+                    while (rs.next() && remaining > 0) {
+                        long listingId = rs.getLong("id");
+                        UUID sellerUuid = UUID.fromString(rs.getString("seller_uuid"));
+                        long sellPrice = rs.getLong("price_copper");
+                        int sellQty = rs.getInt("quantity");
+                        String actualNbt = rs.getString("item_nbt");
+
+                        int tradeQty = Math.min(remaining, sellQty);
+                        long tradeCost = sellPrice * (long) tradeQty;
+                        long exchangeFee = CurrencyUtils.calculateExchangeFee(sellPrice, tradeQty);
+                        long sellerNet = tradeCost - exchangeFee;
+
+                        // If ask was cheaper than buyer's maximum unitPrice, refund difference to buyer's vault
+                        long difference = (unitPrice - sellPrice) * (long) tradeQty;
+                        if (difference > 0) {
+                            addVaultCurrency(buyerUuid, difference);
+                        }
+
+                        // Deliver items to buyer's vault
+                        addVaultItem(buyerUuid, itemId, actualNbt, tradeQty, "Instant Buy Matched");
+
+                        // Deliver seller net earnings to seller's vault
+                        addVaultCurrency(sellerUuid, sellerNet);
+
+                        // Update or remove listing
+                        if (sellQty <= tradeQty) {
+                            deleteListing(listingId);
+                        } else {
+                            updateListingQuantity(listingId, sellQty - tradeQty);
+                        }
+
+                        // Record trade
+                        recordTrade(itemId, sellPrice, tradeQty, exchangeFee, buyerUuid, sellerUuid, "MATCH_BID_INTO_ASK");
+                        remaining -= tradeQty;
+                    }
                 }
-            }
 
-            return new ListingResult(true, "Buy order placed successfully for " + quantity + " units.", remaining);
+                // If remaining quantity, store in buy_orders table
+                if (remaining > 0) {
+                    String insertBuyOrder = "INSERT INTO buy_orders (buyer_uuid, buyer_name, item_id, item_nbt, price_copper, quantity) VALUES (?, ?, ?, ?, ?, ?)";
+                    try (PreparedStatement pstmt = connection.prepareStatement(insertBuyOrder)) {
+                        pstmt.setString(1, buyerUuid.toString());
+                        pstmt.setString(2, buyerName);
+                        pstmt.setString(3, itemId);
+                        pstmt.setString(4, itemNbt);
+                        pstmt.setLong(5, unitPrice);
+                        pstmt.setInt(6, remaining);
+                        pstmt.executeUpdate();
+                    }
+                }
+
+                int filled = quantity - remaining;
+                String msg = filled > 0 && remaining == 0
+                        ? "Buy order matched immediately for " + filled + " units! Check your Collection Vault."
+                        : (filled > 0
+                        ? "Matched " + filled + " units and placed buy order for " + remaining + " remaining."
+                        : "Buy order placed successfully for " + quantity + " units.");
+                return new ListingResult(true, msg, remaining);
+            });
         } catch (SQLException e) {
             LOGGER.error("Error creating buy order", e);
             return new ListingResult(false, "Database error creating buy order.", quantity);
@@ -595,48 +698,50 @@ public class DatabaseManager {
 
         lock.lock();
         try {
-            String selectSql = "SELECT seller_uuid, item_id, item_nbt, price_copper, quantity FROM listings WHERE id = ?";
-            try (PreparedStatement pstmt = connection.prepareStatement(selectSql)) {
-                pstmt.setLong(1, listingId);
-                ResultSet rs = pstmt.executeQuery();
-                if (!rs.next()) {
-                    return new ListingResult(false, "Listing no longer available.", 0);
+            return inTransaction(() -> {
+                String selectSql = "SELECT seller_uuid, item_id, item_nbt, price_copper, quantity FROM listings WHERE id = ?";
+                try (PreparedStatement pstmt = connection.prepareStatement(selectSql)) {
+                    pstmt.setLong(1, listingId);
+                    ResultSet rs = pstmt.executeQuery();
+                    if (!rs.next()) {
+                        return new ListingResult(false, "Listing no longer available.", 0);
+                    }
+
+                    UUID sellerUuid = UUID.fromString(rs.getString("seller_uuid"));
+                    if (sellerUuid.equals(buyerUuid)) {
+                        return new ListingResult(false, "You cannot buy your own listing. Cancel it in Guild Ledgers instead.", 0);
+                    }
+
+                    String itemId = rs.getString("item_id");
+                    String itemNbt = rs.getString("item_nbt");
+                    long unitPrice = rs.getLong("price_copper");
+                    int availableQty = rs.getInt("quantity");
+
+                    int tradeQty = Math.min(quantity, availableQty);
+                    long totalCost = unitPrice * (long) tradeQty;
+
+                    if (!withdrawCopper(buyerUuid, totalCost)) {
+                        return new ListingResult(false, "Insufficient copper to instant buy (" + CurrencyUtils.format(totalCost) + ").", 0);
+                    }
+
+                    long exchangeFee = CurrencyUtils.calculateExchangeFee(unitPrice, tradeQty);
+                    long sellerNet = totalCost - exchangeFee;
+
+                    // Deliver
+                    addVaultItem(buyerUuid, itemId, itemNbt, tradeQty, "Instant Buy");
+                    addVaultCurrency(sellerUuid, sellerNet);
+
+                    // Update listing
+                    if (availableQty <= tradeQty) {
+                        deleteListing(listingId);
+                    } else {
+                        updateListingQuantity(listingId, availableQty - tradeQty);
+                    }
+
+                    recordTrade(itemId, unitPrice, tradeQty, exchangeFee, buyerUuid, sellerUuid, "INSTANT_BUY");
+                    return new ListingResult(true, "Instant bought " + tradeQty + " items for " + CurrencyUtils.format(totalCost) + "!", quantity - tradeQty);
                 }
-
-                UUID sellerUuid = UUID.fromString(rs.getString("seller_uuid"));
-                if (sellerUuid.equals(buyerUuid)) {
-                    return new ListingResult(false, "You cannot buy your own listing. Cancel it in Guild Ledgers instead.", 0);
-                }
-
-                String itemId = rs.getString("item_id");
-                String itemNbt = rs.getString("item_nbt");
-                long unitPrice = rs.getLong("price_copper");
-                int availableQty = rs.getInt("quantity");
-
-                int tradeQty = Math.min(quantity, availableQty);
-                long totalCost = unitPrice * (long) tradeQty;
-
-                if (!withdrawCopper(buyerUuid, totalCost)) {
-                    return new ListingResult(false, "Insufficient copper to instant buy (" + CurrencyUtils.format(totalCost) + ").", 0);
-                }
-
-                long exchangeFee = CurrencyUtils.calculateExchangeFee(unitPrice, tradeQty);
-                long sellerNet = totalCost - exchangeFee;
-
-                // Deliver
-                addVaultItem(buyerUuid, itemId, itemNbt, tradeQty, "Instant Buy");
-                addVaultCurrency(sellerUuid, sellerNet);
-
-                // Update listing
-                if (availableQty <= tradeQty) {
-                    deleteListing(listingId);
-                } else {
-                    updateListingQuantity(listingId, availableQty - tradeQty);
-                }
-
-                recordTrade(itemId, unitPrice, tradeQty, exchangeFee, buyerUuid, sellerUuid, "INSTANT_BUY");
-                return new ListingResult(true, "Instant bought " + tradeQty + " items for " + CurrencyUtils.format(totalCost) + "!", quantity - tradeQty);
-            }
+            });
         } catch (SQLException e) {
             LOGGER.error("Error in instant buy", e);
             return new ListingResult(false, "Database error during instant buy.", quantity);
@@ -646,48 +751,58 @@ public class DatabaseManager {
     }
 
     public ListingResult instantSellToBuyOrder(UUID sellerUuid, String sellerName, long buyOrderId, int quantity, String itemNbt) {
+        return instantSellToBuyOrder(sellerUuid, sellerName, buyOrderId, quantity, null, itemNbt);
+    }
+
+    public ListingResult instantSellToBuyOrder(UUID sellerUuid, String sellerName, long buyOrderId, int quantity, String expectedItemId, String itemNbt) {
         if (quantity <= 0) {
             return new ListingResult(false, "Invalid quantity.", quantity);
         }
 
         lock.lock();
         try {
-            String selectSql = "SELECT buyer_uuid, item_id, price_copper, quantity FROM buy_orders WHERE id = ?";
-            try (PreparedStatement pstmt = connection.prepareStatement(selectSql)) {
-                pstmt.setLong(1, buyOrderId);
-                ResultSet rs = pstmt.executeQuery();
-                if (!rs.next()) {
-                    return new ListingResult(false, "Buy order no longer available.", quantity);
+            return inTransaction(() -> {
+                String selectSql = "SELECT buyer_uuid, item_id, price_copper, quantity FROM buy_orders WHERE id = ?";
+                try (PreparedStatement pstmt = connection.prepareStatement(selectSql)) {
+                    pstmt.setLong(1, buyOrderId);
+                    ResultSet rs = pstmt.executeQuery();
+                    if (!rs.next()) {
+                        return new ListingResult(false, "Buy order no longer available.", quantity);
+                    }
+
+                    UUID buyerUuid = UUID.fromString(rs.getString("buyer_uuid"));
+                    if (buyerUuid.equals(sellerUuid)) {
+                        return new ListingResult(false, "You cannot sell to your own buy order. Cancel it in Guild Ledgers instead.", quantity);
+                    }
+
+                    String itemId = rs.getString("item_id");
+                    if (expectedItemId != null && !expectedItemId.equals(itemId)) {
+                        return new ListingResult(false, "Item in inventory does not match the selected buy order.", quantity);
+                    }
+
+                    long unitPrice = rs.getLong("price_copper");
+                    int requestedQty = rs.getInt("quantity");
+
+                    int tradeQty = Math.min(quantity, requestedQty);
+                    long totalRevenue = unitPrice * (long) tradeQty;
+                    long exchangeFee = CurrencyUtils.calculateExchangeFee(unitPrice, tradeQty);
+                    long sellerNet = totalRevenue - exchangeFee;
+
+                    // Deliver
+                    addVaultItem(buyerUuid, itemId, itemNbt, tradeQty, "Instant Sell Filled");
+                    addVaultCurrency(sellerUuid, sellerNet);
+
+                    // Update buy order
+                    if (requestedQty <= tradeQty) {
+                        deleteBuyOrder(buyOrderId);
+                    } else {
+                        updateBuyOrderQuantity(buyOrderId, requestedQty - tradeQty);
+                    }
+
+                    recordTrade(itemId, unitPrice, tradeQty, exchangeFee, buyerUuid, sellerUuid, "INSTANT_SELL");
+                    return new ListingResult(true, "Instant sold " + tradeQty + " items for net profit of " + CurrencyUtils.format(sellerNet) + "!", quantity - tradeQty);
                 }
-
-                UUID buyerUuid = UUID.fromString(rs.getString("buyer_uuid"));
-                if (buyerUuid.equals(sellerUuid)) {
-                    return new ListingResult(false, "You cannot sell to your own buy order. Cancel it in Guild Ledgers instead.", quantity);
-                }
-
-                String itemId = rs.getString("item_id");
-                long unitPrice = rs.getLong("price_copper");
-                int requestedQty = rs.getInt("quantity");
-
-                int tradeQty = Math.min(quantity, requestedQty);
-                long totalRevenue = unitPrice * (long) tradeQty;
-                long exchangeFee = CurrencyUtils.calculateExchangeFee(unitPrice, tradeQty);
-                long sellerNet = totalRevenue - exchangeFee;
-
-                // Deliver
-                addVaultItem(buyerUuid, itemId, itemNbt, tradeQty, "Instant Sell Filled");
-                addVaultCurrency(sellerUuid, sellerNet);
-
-                // Update buy order
-                if (requestedQty <= tradeQty) {
-                    deleteBuyOrder(buyOrderId);
-                } else {
-                    updateBuyOrderQuantity(buyOrderId, requestedQty - tradeQty);
-                }
-
-                recordTrade(itemId, unitPrice, tradeQty, exchangeFee, buyerUuid, sellerUuid, "INSTANT_SELL");
-                return new ListingResult(true, "Instant sold " + tradeQty + " items for net profit of " + CurrencyUtils.format(sellerNet) + "!", quantity - tradeQty);
-            }
+            });
         } catch (SQLException e) {
             LOGGER.error("Error in instant sell", e);
             return new ListingResult(false, "Database error during instant sell.", quantity);
@@ -707,46 +822,48 @@ public class DatabaseManager {
 
         lock.lock();
         try {
-            String selectSql = "SELECT id, buyer_uuid, price_copper, quantity FROM buy_orders WHERE item_id = ? AND buyer_uuid != ? ORDER BY price_copper DESC, id ASC";
-            try (PreparedStatement pstmt = connection.prepareStatement(selectSql)) {
-                pstmt.setString(1, itemId);
-                pstmt.setString(2, sellerUuid.toString());
-                ResultSet rs = pstmt.executeQuery();
-                if (!rs.next()) {
-                    return new ListingResult(false, "No active buy orders found for this item.", 0);
-                }
-
-                int remaining = quantity;
-                long totalSellerNet = 0L;
-
-                do {
-                    long buyOrderId = rs.getLong("id");
-                    UUID buyerUuid = UUID.fromString(rs.getString("buyer_uuid"));
-                    long unitPrice = rs.getLong("price_copper");
-                    int requestedQty = rs.getInt("quantity");
-
-                    int tradeQty = Math.min(remaining, requestedQty);
-                    long totalRevenue = unitPrice * (long) tradeQty;
-                    long exchangeFee = CurrencyUtils.calculateExchangeFee(unitPrice, tradeQty);
-                    long sellerNet = totalRevenue - exchangeFee;
-                    totalSellerNet += sellerNet;
-
-                    addVaultItem(buyerUuid, itemId, itemNbt, tradeQty, "Instant Sell Filled");
-                    addVaultCurrency(sellerUuid, sellerNet);
-
-                    if (requestedQty <= tradeQty) {
-                        deleteBuyOrder(buyOrderId);
-                    } else {
-                        updateBuyOrderQuantity(buyOrderId, requestedQty - tradeQty);
+            return inTransaction(() -> {
+                String selectSql = "SELECT id, buyer_uuid, price_copper, quantity FROM buy_orders WHERE item_id = ? AND buyer_uuid != ? ORDER BY price_copper DESC, id ASC";
+                try (PreparedStatement pstmt = connection.prepareStatement(selectSql)) {
+                    pstmt.setString(1, itemId);
+                    pstmt.setString(2, sellerUuid.toString());
+                    ResultSet rs = pstmt.executeQuery();
+                    if (!rs.next()) {
+                        return new ListingResult(false, "No active buy orders found for this item.", 0);
                     }
 
-                    recordTrade(itemId, unitPrice, tradeQty, exchangeFee, buyerUuid, sellerUuid, "INSTANT_SELL");
-                    remaining -= tradeQty;
-                } while (rs.next() && remaining > 0);
+                    int remaining = quantity;
+                    long totalSellerNet = 0L;
 
-                int soldCount = quantity - remaining;
-                return new ListingResult(true, "Instant sold " + soldCount + " items for a net payout of " + CurrencyUtils.format(totalSellerNet) + " in your Collection Vault!", remaining);
-            }
+                    do {
+                        long buyOrderId = rs.getLong("id");
+                        UUID buyerUuid = UUID.fromString(rs.getString("buyer_uuid"));
+                        long unitPrice = rs.getLong("price_copper");
+                        int requestedQty = rs.getInt("quantity");
+
+                        int tradeQty = Math.min(remaining, requestedQty);
+                        long totalRevenue = unitPrice * (long) tradeQty;
+                        long exchangeFee = CurrencyUtils.calculateExchangeFee(unitPrice, tradeQty);
+                        long sellerNet = totalRevenue - exchangeFee;
+                        totalSellerNet += sellerNet;
+
+                        addVaultItem(buyerUuid, itemId, itemNbt, tradeQty, "Instant Sell Filled");
+                        addVaultCurrency(sellerUuid, sellerNet);
+
+                        if (requestedQty <= tradeQty) {
+                            deleteBuyOrder(buyOrderId);
+                        } else {
+                            updateBuyOrderQuantity(buyOrderId, requestedQty - tradeQty);
+                        }
+
+                        recordTrade(itemId, unitPrice, tradeQty, exchangeFee, buyerUuid, sellerUuid, "INSTANT_SELL");
+                        remaining -= tradeQty;
+                    } while (rs.next() && remaining > 0);
+
+                    int soldCount = quantity - remaining;
+                    return new ListingResult(true, "Instant sold " + soldCount + " items for a net payout of " + CurrencyUtils.format(totalSellerNet) + " in your Collection Vault!", remaining);
+                }
+            });
         } catch (SQLException e) {
             LOGGER.error("Error in instantSellByItem", e);
             return new ListingResult(false, "Database error during instant sell.", 0);
@@ -766,56 +883,58 @@ public class DatabaseManager {
 
         lock.lock();
         try {
-            String selectSql = "SELECT id, seller_uuid, item_nbt, price_copper, quantity FROM listings WHERE item_id = ? AND seller_uuid != ? ORDER BY price_copper ASC, id ASC";
-            try (PreparedStatement pstmt = connection.prepareStatement(selectSql)) {
-                pstmt.setString(1, itemId);
-                pstmt.setString(2, buyerUuid.toString());
-                ResultSet rs = pstmt.executeQuery();
-                if (!rs.next()) {
-                    return new ListingResult(false, "No active listings found for this item.", 0);
-                }
+            return inTransaction(() -> {
+                String selectSql = "SELECT id, seller_uuid, item_nbt, price_copper, quantity FROM listings WHERE item_id = ? AND seller_uuid != ? ORDER BY price_copper ASC, id ASC";
+                try (PreparedStatement pstmt = connection.prepareStatement(selectSql)) {
+                    pstmt.setString(1, itemId);
+                    pstmt.setString(2, buyerUuid.toString());
+                    ResultSet rs = pstmt.executeQuery();
+                    if (!rs.next()) {
+                        return new ListingResult(false, "No active listings found for this item.", 0);
+                    }
 
-                int remaining = quantity;
-                int boughtCount = 0;
-                long totalSpent = 0L;
+                    int remaining = quantity;
+                    int boughtCount = 0;
+                    long totalSpent = 0L;
 
-                do {
-                    long listingId = rs.getLong("id");
-                    UUID sellerUuid = UUID.fromString(rs.getString("seller_uuid"));
-                    String itemNbt = rs.getString("item_nbt");
-                    long unitPrice = rs.getLong("price_copper");
-                    int availableQty = rs.getInt("quantity");
+                    do {
+                        long listingId = rs.getLong("id");
+                        UUID sellerUuid = UUID.fromString(rs.getString("seller_uuid"));
+                        String itemNbt = rs.getString("item_nbt");
+                        long unitPrice = rs.getLong("price_copper");
+                        int availableQty = rs.getInt("quantity");
 
-                    int tradeQty = Math.min(remaining, availableQty);
-                    long totalCost = unitPrice * (long) tradeQty;
+                        int tradeQty = Math.min(remaining, availableQty);
+                        long totalCost = unitPrice * (long) tradeQty;
 
-                    if (!withdrawCopper(buyerUuid, totalCost)) {
-                        if (boughtCount == 0) {
-                            return new ListingResult(false, "Insufficient funds to instant buy (" + CurrencyUtils.format(totalCost) + ").", 0);
+                        if (!withdrawCopper(buyerUuid, totalCost)) {
+                            if (boughtCount == 0) {
+                                return new ListingResult(false, "Insufficient funds to instant buy (" + CurrencyUtils.format(totalCost) + ").", 0);
+                            }
+                            break;
                         }
-                        break;
-                    }
 
-                    totalSpent += totalCost;
-                    long exchangeFee = CurrencyUtils.calculateExchangeFee(unitPrice, tradeQty);
-                    long sellerNet = totalCost - exchangeFee;
+                        totalSpent += totalCost;
+                        long exchangeFee = CurrencyUtils.calculateExchangeFee(unitPrice, tradeQty);
+                        long sellerNet = totalCost - exchangeFee;
 
-                    addVaultItem(buyerUuid, itemId, itemNbt, tradeQty, "Instant Buy");
-                    addVaultCurrency(sellerUuid, sellerNet);
+                        addVaultItem(buyerUuid, itemId, itemNbt, tradeQty, "Instant Buy");
+                        addVaultCurrency(sellerUuid, sellerNet);
 
-                    if (availableQty <= tradeQty) {
-                        deleteListing(listingId);
-                    } else {
-                        updateListingQuantity(listingId, availableQty - tradeQty);
-                    }
+                        if (availableQty <= tradeQty) {
+                            deleteListing(listingId);
+                        } else {
+                            updateListingQuantity(listingId, availableQty - tradeQty);
+                        }
 
-                    recordTrade(itemId, unitPrice, tradeQty, exchangeFee, buyerUuid, sellerUuid, "INSTANT_BUY");
-                    remaining -= tradeQty;
-                    boughtCount += tradeQty;
-                } while (rs.next() && remaining > 0);
+                        recordTrade(itemId, unitPrice, tradeQty, exchangeFee, buyerUuid, sellerUuid, "INSTANT_BUY");
+                        remaining -= tradeQty;
+                        boughtCount += tradeQty;
+                    } while (rs.next() && remaining > 0);
 
-                return new ListingResult(true, "Instant bought " + boughtCount + " items for " + CurrencyUtils.format(totalSpent) + "! Pick them up in your Collection Vault.", remaining);
-            }
+                    return new ListingResult(true, "Instant bought " + boughtCount + " items for " + CurrencyUtils.format(totalSpent) + "! Pick them up in your Collection Vault.", remaining);
+                }
+            });
         } catch (SQLException e) {
             LOGGER.error("Error in instantBuyByItem", e);
             return new ListingResult(false, "Database error during instant buy.", 0);
@@ -831,22 +950,24 @@ public class DatabaseManager {
     public boolean cancelListing(UUID playerUuid, long listingId) {
         lock.lock();
         try {
-            String selectSql = "SELECT seller_uuid, item_id, item_nbt, quantity FROM listings WHERE id = ? AND seller_uuid = ?";
-            try (PreparedStatement pstmt = connection.prepareStatement(selectSql)) {
-                pstmt.setLong(1, listingId);
-                pstmt.setString(2, playerUuid.toString());
-                ResultSet rs = pstmt.executeQuery();
-                if (!rs.next()) return false;
+            return inTransaction(() -> {
+                String selectSql = "SELECT seller_uuid, item_id, item_nbt, quantity FROM listings WHERE id = ? AND seller_uuid = ?";
+                try (PreparedStatement pstmt = connection.prepareStatement(selectSql)) {
+                    pstmt.setLong(1, listingId);
+                    pstmt.setString(2, playerUuid.toString());
+                    ResultSet rs = pstmt.executeQuery();
+                    if (!rs.next()) return false;
 
-                String itemId = rs.getString("item_id");
-                String itemNbt = rs.getString("item_nbt");
-                int quantity = rs.getInt("quantity");
+                    String itemId = rs.getString("item_id");
+                    String itemNbt = rs.getString("item_nbt");
+                    int quantity = rs.getInt("quantity");
 
-                // Return items to vault
-                addVaultItem(playerUuid, itemId, itemNbt, quantity, "Listing Cancelled");
-                deleteListing(listingId);
-                return true;
-            }
+                    // Return items to vault
+                    addVaultItem(playerUuid, itemId, itemNbt, quantity, "Listing Cancelled");
+                    deleteListing(listingId);
+                    return true;
+                }
+            });
         } catch (SQLException e) {
             LOGGER.error("Error cancelling listing {}", listingId, e);
             return false;
@@ -858,22 +979,24 @@ public class DatabaseManager {
     public boolean cancelBuyOrder(UUID playerUuid, long buyOrderId) {
         lock.lock();
         try {
-            String selectSql = "SELECT buyer_uuid, price_copper, quantity FROM buy_orders WHERE id = ? AND buyer_uuid = ?";
-            try (PreparedStatement pstmt = connection.prepareStatement(selectSql)) {
-                pstmt.setLong(1, buyOrderId);
-                pstmt.setString(2, playerUuid.toString());
-                ResultSet rs = pstmt.executeQuery();
-                if (!rs.next()) return false;
+            return inTransaction(() -> {
+                String selectSql = "SELECT buyer_uuid, price_copper, quantity FROM buy_orders WHERE id = ? AND buyer_uuid = ?";
+                try (PreparedStatement pstmt = connection.prepareStatement(selectSql)) {
+                    pstmt.setLong(1, buyOrderId);
+                    pstmt.setString(2, playerUuid.toString());
+                    ResultSet rs = pstmt.executeQuery();
+                    if (!rs.next()) return false;
 
-                long unitPrice = rs.getLong("price_copper");
-                int quantity = rs.getInt("quantity");
-                long escrowRefund = unitPrice * (long) quantity;
+                    long unitPrice = rs.getLong("price_copper");
+                    int quantity = rs.getInt("quantity");
+                    long escrowRefund = unitPrice * (long) quantity;
 
-                // Return escrow to vault
-                addVaultCurrency(playerUuid, escrowRefund);
-                deleteBuyOrder(buyOrderId);
-                return true;
-            }
+                    // Return escrow to vault
+                    addVaultCurrency(playerUuid, escrowRefund);
+                    deleteBuyOrder(buyOrderId);
+                    return true;
+                }
+            });
         } catch (SQLException e) {
             LOGGER.error("Error cancelling buy order {}", buyOrderId, e);
             return false;
@@ -890,7 +1013,7 @@ public class DatabaseManager {
         lock.lock();
         List<VaultItemRecord> list = new ArrayList<>();
         try {
-            String sql = "SELECT id, item_id, item_nbt, quantity, source FROM vault_items WHERE player_uuid = ?";
+            String sql = "SELECT id, item_id, item_nbt, quantity, source FROM vault_items WHERE player_uuid = ? ORDER BY id DESC";
             try (PreparedStatement pstmt = connection.prepareStatement(sql)) {
                 pstmt.setString(1, playerUuid.toString());
                 ResultSet rs = pstmt.executeQuery();
@@ -1022,25 +1145,28 @@ public class DatabaseManager {
                 }
             }
 
-            // Claim currency
-            long coinsToClaim = 0L;
-            String selectCoinsSql = "SELECT copper_amount FROM vault_currency WHERE player_uuid = ?";
-            try (PreparedStatement pstmt = connection.prepareStatement(selectCoinsSql)) {
-                pstmt.setString(1, uuid.toString());
-                ResultSet rs = pstmt.executeQuery();
-                if (rs.next()) {
-                    coinsToClaim = rs.getLong("copper_amount");
-                }
-            }
-
-            if (coinsToClaim > 0) {
-                depositCopper(uuid, coinsToClaim);
-                String clearCoinsSql = "UPDATE vault_currency SET copper_amount = 0 WHERE player_uuid = ?";
-                try (PreparedStatement pstmt = connection.prepareStatement(clearCoinsSql)) {
+            // Claim currency atomically
+            long coinsToClaim = inTransaction(() -> {
+                long pendingCoins = 0L;
+                String selectCoinsSql = "SELECT copper_amount FROM vault_currency WHERE player_uuid = ?";
+                try (PreparedStatement pstmt = connection.prepareStatement(selectCoinsSql)) {
                     pstmt.setString(1, uuid.toString());
-                    pstmt.executeUpdate();
+                    ResultSet rs = pstmt.executeQuery();
+                    if (rs.next()) {
+                        pendingCoins = rs.getLong("copper_amount");
+                    }
                 }
-            }
+
+                if (pendingCoins > 0) {
+                    depositCopper(uuid, pendingCoins);
+                    String clearCoinsSql = "UPDATE vault_currency SET copper_amount = 0 WHERE player_uuid = ?";
+                    try (PreparedStatement pstmt = connection.prepareStatement(clearCoinsSql)) {
+                        pstmt.setString(1, uuid.toString());
+                        pstmt.executeUpdate();
+                    }
+                }
+                return pendingCoins;
+            });
 
             return new VaultClaimResult(totalItemsClaimed, coinsToClaim, totalItemsRemaining, inventoryFull);
         } catch (SQLException e) {
@@ -1406,6 +1532,56 @@ public class DatabaseManager {
         } finally {
             lock.unlock();
         }
+    }
+
+    public List<TradeHistoryRecord> getPlayerTradeHistory(UUID playerUuid, int limit) {
+        if (playerUuid == null) return Collections.emptyList();
+        lock.lock();
+        List<TradeHistoryRecord> list = new ArrayList<>();
+        try {
+            String uuidStr = playerUuid.toString();
+            String sql = """
+                SELECT id, item_id, price_copper, quantity, fee_copper, buyer_uuid, seller_uuid, timestamp
+                FROM trade_history
+                WHERE buyer_uuid = ? OR seller_uuid = ?
+                ORDER BY id DESC
+                LIMIT ?
+            """;
+            try (PreparedStatement pstmt = connection.prepareStatement(sql)) {
+                pstmt.setString(1, uuidStr);
+                pstmt.setString(2, uuidStr);
+                pstmt.setInt(3, Math.max(1, limit));
+                try (ResultSet rs = pstmt.executeQuery()) {
+                    while (rs.next()) {
+                        String buyerStr = rs.getString("buyer_uuid");
+                        String sellerStr = rs.getString("seller_uuid");
+                        boolean isBuy = uuidStr.equalsIgnoreCase(buyerStr);
+                        String counterpartyStr = isBuy ? sellerStr : buyerStr;
+                        String counterparty = "Citizen";
+                        if (counterpartyStr != null && !counterpartyStr.isBlank()) {
+                            try {
+                                counterparty = getPlayerName(UUID.fromString(counterpartyStr));
+                            } catch (IllegalArgumentException ignored) {}
+                        }
+                        list.add(new TradeHistoryRecord(
+                                rs.getLong("id"),
+                                rs.getString("item_id"),
+                                rs.getLong("price_copper"),
+                                rs.getInt("quantity"),
+                                rs.getLong("fee_copper"),
+                                isBuy,
+                                counterparty,
+                                rs.getString("timestamp")
+                        ));
+                    }
+                }
+            }
+        } catch (SQLException e) {
+            LOGGER.error("Error fetching trade history for {}", playerUuid, e);
+        } finally {
+            lock.unlock();
+        }
+        return list;
     }
 
     public Set<String> getPlayerFavorites(UUID playerUuid) {
@@ -1774,14 +1950,23 @@ public class DatabaseManager {
     }
 
     public int getPocketEmeralds(UUID uuid) {
+        if (uuid == null) return 0;
+        Integer cached = pocketEmeraldCache.get(uuid);
+        if (cached != null) return cached;
+
         lock.lock();
         try {
+            cached = pocketEmeraldCache.get(uuid);
+            if (cached != null) return cached;
+
             String sql = "SELECT pocket_emeralds FROM accounts WHERE uuid = ?";
             try (PreparedStatement ps = connection.prepareStatement(sql)) {
                 ps.setString(1, uuid.toString());
                 try (ResultSet rs = ps.executeQuery()) {
                     if (rs.next()) {
-                        return rs.getInt("pocket_emeralds");
+                        int val = Math.max(0, Math.min(999, rs.getInt("pocket_emeralds")));
+                        pocketEmeraldCache.put(uuid, val);
+                        return val;
                     }
                 }
             }
@@ -1795,16 +1980,20 @@ public class DatabaseManager {
     }
 
     public void setPocketEmeralds(UUID uuid, int amount) {
-        if (amount < 0) amount = 0;
-        if (amount > 999) amount = 999;
+        if (uuid == null) return;
+        int clamped = Math.max(0, Math.min(999, amount));
         lock.lock();
         try {
-            String sql = "UPDATE accounts SET pocket_emeralds = ? WHERE uuid = ?";
+            String sql = """
+                INSERT INTO accounts (uuid, player_name, copper_balance, pocket_emeralds) VALUES (?, 'Player', 0, ?)
+                ON CONFLICT(uuid) DO UPDATE SET pocket_emeralds = excluded.pocket_emeralds
+            """;
             try (PreparedStatement ps = connection.prepareStatement(sql)) {
-                ps.setInt(1, amount);
-                ps.setString(2, uuid.toString());
+                ps.setString(1, uuid.toString());
+                ps.setInt(2, clamped);
                 ps.executeUpdate();
             }
+            pocketEmeraldCache.put(uuid, clamped);
         } catch (Exception e) {
             LOGGER.error("Error setting pocket emeralds for {}", uuid, e);
         } finally {
@@ -1813,14 +2002,23 @@ public class DatabaseManager {
     }
 
     public int getVaultEmeralds(UUID uuid) {
+        if (uuid == null) return 0;
+        Integer cached = vaultEmeraldCache.get(uuid);
+        if (cached != null) return cached;
+
         lock.lock();
         try {
+            cached = vaultEmeraldCache.get(uuid);
+            if (cached != null) return cached;
+
             String sql = "SELECT vault_emeralds FROM accounts WHERE uuid = ?";
             try (PreparedStatement ps = connection.prepareStatement(sql)) {
                 ps.setString(1, uuid.toString());
                 try (ResultSet rs = ps.executeQuery()) {
                     if (rs.next()) {
-                        return rs.getInt("vault_emeralds");
+                        int val = Math.max(0, Math.min(9_999_999, rs.getInt("vault_emeralds")));
+                        vaultEmeraldCache.put(uuid, val);
+                        return val;
                     }
                 }
             }
@@ -1834,16 +2032,20 @@ public class DatabaseManager {
     }
 
     public void setVaultEmeralds(UUID uuid, int amount) {
-        if (amount < 0) amount = 0;
-        if (amount > 9_999_999) amount = 9_999_999;
+        if (uuid == null) return;
+        int clamped = Math.max(0, Math.min(9_999_999, amount));
         lock.lock();
         try {
-            String sql = "UPDATE accounts SET vault_emeralds = ? WHERE uuid = ?";
+            String sql = """
+                INSERT INTO accounts (uuid, player_name, copper_balance, vault_emeralds) VALUES (?, 'Player', 0, ?)
+                ON CONFLICT(uuid) DO UPDATE SET vault_emeralds = excluded.vault_emeralds
+            """;
             try (PreparedStatement ps = connection.prepareStatement(sql)) {
-                ps.setInt(1, amount);
-                ps.setString(2, uuid.toString());
+                ps.setString(1, uuid.toString());
+                ps.setInt(2, clamped);
                 ps.executeUpdate();
             }
+            vaultEmeraldCache.put(uuid, clamped);
         } catch (Exception e) {
             LOGGER.error("Error setting vault emeralds for {}", uuid, e);
         } finally {
@@ -1852,52 +2054,67 @@ public class DatabaseManager {
     }
 
     public int depositEmeraldsToVault(UUID uuid, int amount) {
-        if (amount <= 0) return 0;
+        if (amount <= 0 || uuid == null) return 0;
         lock.lock();
         try {
-            int currentPocket = getPocketEmeralds(uuid);
-            int currentVault = getVaultEmeralds(uuid);
-            int spaceInVault = 9_999_999 - currentVault;
-            int toDeposit = Math.min(amount, Math.min(currentPocket, spaceInVault));
-            if (toDeposit > 0) {
-                setPocketEmeralds(uuid, currentPocket - toDeposit);
-                setVaultEmeralds(uuid, currentVault + toDeposit);
-            }
-            return toDeposit;
+            return inTransaction(() -> {
+                int currentPocket = getPocketEmeralds(uuid);
+                int currentVault = getVaultEmeralds(uuid);
+                int spaceInVault = 9_999_999 - currentVault;
+                int toDeposit = Math.min(amount, Math.min(currentPocket, spaceInVault));
+                if (toDeposit > 0) {
+                    setPocketEmeralds(uuid, currentPocket - toDeposit);
+                    setVaultEmeralds(uuid, currentVault + toDeposit);
+                }
+                return toDeposit;
+            });
+        } catch (SQLException e) {
+            LOGGER.error("Error depositing pocket emeralds to vault for {}", uuid, e);
+            return 0;
         } finally {
             lock.unlock();
         }
     }
 
     public int depositDirectToVault(UUID uuid, int amount) {
-        if (amount <= 0) return 0;
+        if (amount <= 0 || uuid == null) return 0;
         lock.lock();
         try {
-            int currentVault = getVaultEmeralds(uuid);
-            int spaceInVault = 9_999_999 - currentVault;
-            int toDeposit = Math.min(amount, spaceInVault);
-            if (toDeposit > 0) {
-                setVaultEmeralds(uuid, currentVault + toDeposit);
-            }
-            return toDeposit;
+            return inTransaction(() -> {
+                int currentVault = getVaultEmeralds(uuid);
+                int spaceInVault = 9_999_999 - currentVault;
+                int toDeposit = Math.min(amount, spaceInVault);
+                if (toDeposit > 0) {
+                    setVaultEmeralds(uuid, currentVault + toDeposit);
+                }
+                return toDeposit;
+            });
+        } catch (SQLException e) {
+            LOGGER.error("Error depositing direct emeralds to vault for {}", uuid, e);
+            return 0;
         } finally {
             lock.unlock();
         }
     }
 
     public int withdrawEmeraldsFromVault(UUID uuid, int amount) {
-        if (amount <= 0) return 0;
+        if (amount <= 0 || uuid == null) return 0;
         lock.lock();
         try {
-            int currentPocket = getPocketEmeralds(uuid);
-            int currentVault = getVaultEmeralds(uuid);
-            int spaceInPocket = 999 - currentPocket;
-            int toWithdraw = Math.min(amount, Math.min(currentVault, spaceInPocket));
-            if (toWithdraw > 0) {
-                setVaultEmeralds(uuid, currentVault - toWithdraw);
-                setPocketEmeralds(uuid, currentPocket + toWithdraw);
-            }
-            return toWithdraw;
+            return inTransaction(() -> {
+                int currentPocket = getPocketEmeralds(uuid);
+                int currentVault = getVaultEmeralds(uuid);
+                int spaceInPocket = 999 - currentPocket;
+                int toWithdraw = Math.min(amount, Math.min(currentVault, spaceInPocket));
+                if (toWithdraw > 0) {
+                    setVaultEmeralds(uuid, currentVault - toWithdraw);
+                    setPocketEmeralds(uuid, currentPocket + toWithdraw);
+                }
+                return toWithdraw;
+            });
+        } catch (SQLException e) {
+            LOGGER.error("Error withdrawing emeralds from vault for {}", uuid, e);
+            return 0;
         } finally {
             lock.unlock();
         }

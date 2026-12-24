@@ -118,7 +118,8 @@ public class TradingPostMerchantEntity extends WanderingTrader {
             AccountSummary acc = db.getOrCreateAccount(serverPlayer.getUUID(), serverPlayer.getScoreboardName());
 
             // Open the Trading Post Screen and sync favorites
-            PacketDistributor.sendToPlayer(serverPlayer, new OpenMarketplaceS2C(acc.copperBalance(), acc.vaultItemCount(), acc.vaultCopperAmount()));
+            boolean licensed = db.isPlayerLicensed(serverPlayer.getUUID());
+            PacketDistributor.sendToPlayer(serverPlayer, new OpenMarketplaceS2C(acc.copperBalance(), acc.vaultItemCount(), acc.vaultCopperAmount(), licensed));
             PacketDistributor.sendToPlayer(serverPlayer, new com.omni.marketplace.network.MarketPackets.SyncFavoritesS2C(new java.util.ArrayList<>(db.getPlayerFavorites(serverPlayer.getUUID()))));
             this.playSound(SoundEvents.VILLAGER_YES, 1.0F, 1.0F);
         }

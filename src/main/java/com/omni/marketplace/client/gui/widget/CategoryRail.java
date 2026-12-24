@@ -50,45 +50,47 @@ public class CategoryRail {
     }
 
     public void render(GuiGraphics gfx, int mouseX, int mouseY) {
-        // Medieval wrought-iron container card for category rail
         MarketTheme.drawMedievalCard(gfx, this.x, this.y, this.width, this.height, MarketTheme.SLOT_BG);
         gfx.fill(this.x + this.width - 1, this.y, this.x + this.width, this.y + this.height, MarketTheme.PANEL_BORDER);
 
         this.hoveredCategory = null;
 
         MainCategory[] categories = MainCategory.values();
-        int count = categories.length; // 7 categories
-        int availH = this.height - 8;
-        int step = Math.min(27, Math.max(20, availH / count));
+        int count = categories.length; // 8 categories
+        int availH = this.height - 12;
+        int step = Math.min(27, Math.max(18, availH / count));
         int slotSize = Math.min(22, step - 2);
-        int totalSpan = count * step;
+        int extraGap = 5;
+        int totalSpan = (count * step) + extraGap;
         int startY = this.y + 4 + Math.max(0, (availH - totalSpan) / 2);
 
         for (int i = 0; i < count; i++) {
             MainCategory cat = categories[i];
             int slotX = this.x + (this.width - slotSize) / 2;
-            int slotY = startY + (i * step);
+            int slotY = startY + (i * step) + (i >= 2 ? extraGap : 0);
 
-            boolean isHovered = mouseX >= slotX && mouseX < slotX + slotSize && mouseY >= slotY && mouseY < slotY + slotSize;
+            if (i == 2) {
+                int divY = slotY - 3;
+                gfx.fill(this.x + 4, divY, this.x + this.width - 4, divY + 1, 0x45D4AF37);
+            }
+
+            boolean isHovered = MarketTheme.isInside(mouseX, mouseY, slotX, slotY, slotSize, slotSize);
             boolean isActive = (cat == this.activeCategory);
 
             if (isHovered) {
                 this.hoveredCategory = cat;
             }
 
-            // Inset slot backgrounds
             int bg = isActive ? 0x45D4AF37 : (isHovered ? MarketTheme.SLOT_HOVER : 0x40141210);
-            int border = isActive ? MarketTheme.PANEL_BORDER_GOLD : (isHovered ? MarketTheme.PANEL_BORDER_GOLD : MarketTheme.SLOT_BORDER);
+            int border = isActive ? MarketTheme.PANEL_CORNER_GOLD : (isHovered ? MarketTheme.PANEL_BORDER_GOLD : MarketTheme.SLOT_BORDER);
 
             gfx.fill(slotX, slotY, slotX + slotSize, slotY + slotSize, border);
             gfx.fill(slotX + 1, slotY + 1, slotX + slotSize - 1, slotY + slotSize - 1, bg);
 
             if (isActive) {
-                // Gold active tab bar on left edge
                 gfx.fill(this.x + 1, slotY + 2, this.x + 3, slotY + slotSize - 2, MarketTheme.TAB_ACTIVE_BAR);
             }
 
-            // Center 16x16 icon in slot
             int itemX = slotX + (slotSize - 16) / 2;
             int itemY = slotY + (slotSize - 16) / 2;
             gfx.renderItem(getCategoryIcon(cat), itemX, itemY);
@@ -106,18 +108,19 @@ public class CategoryRail {
 
         MainCategory[] categories = MainCategory.values();
         int count = categories.length;
-        int availH = this.height - 8;
-        int step = Math.min(27, Math.max(20, availH / count));
+        int availH = this.height - 12;
+        int step = Math.min(27, Math.max(18, availH / count));
         int slotSize = Math.min(22, step - 2);
-        int totalSpan = count * step;
+        int extraGap = 5;
+        int totalSpan = (count * step) + extraGap;
         int startY = this.y + 4 + Math.max(0, (availH - totalSpan) / 2);
 
         for (int i = 0; i < count; i++) {
             MainCategory cat = categories[i];
             int slotX = this.x + (this.width - slotSize) / 2;
-            int slotY = startY + (i * step);
+            int slotY = startY + (i * step) + (i >= 2 ? extraGap : 0);
 
-            if (mouseX >= slotX && mouseX < slotX + slotSize && mouseY >= slotY && mouseY < slotY + slotSize) {
+            if (MarketTheme.isInside(mouseX, mouseY, slotX, slotY, slotSize, slotSize)) {
                 this.activeCategory = cat;
                 if (this.onSelect != null) {
                     this.onSelect.accept(cat);

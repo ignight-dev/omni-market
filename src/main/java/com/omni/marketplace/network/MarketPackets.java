@@ -111,17 +111,78 @@ public class MarketPackets {
         );
     }
 
+    public record VaultEntry(
+            long id,
+            String itemId,
+            String itemNbt,
+            int quantity,
+            String source
+    ) {
+        public static final StreamCodec<ByteBuf, VaultEntry> STREAM_CODEC = StreamCodec.of(
+                (buf, val) -> {
+                    ByteBufCodecs.VAR_LONG.encode(buf, val.id());
+                    ByteBufCodecs.STRING_UTF8.encode(buf, val.itemId());
+                    ByteBufCodecs.STRING_UTF8.encode(buf, val.itemNbt());
+                    ByteBufCodecs.VAR_INT.encode(buf, val.quantity());
+                    ByteBufCodecs.STRING_UTF8.encode(buf, val.source());
+                },
+                buf -> new VaultEntry(
+                        ByteBufCodecs.VAR_LONG.decode(buf),
+                        ByteBufCodecs.STRING_UTF8.decode(buf),
+                        ByteBufCodecs.STRING_UTF8.decode(buf),
+                        ByteBufCodecs.VAR_INT.decode(buf),
+                        ByteBufCodecs.STRING_UTF8.decode(buf)
+                )
+        );
+    }
+
+    public record TradeHistoryEntry(
+            long id,
+            String itemId,
+            long unitPrice,
+            int quantity,
+            long feeCopper,
+            boolean isBuy,
+            String counterpartyName,
+            String timestamp
+    ) {
+        public static final StreamCodec<ByteBuf, TradeHistoryEntry> STREAM_CODEC = StreamCodec.of(
+                (buf, val) -> {
+                    ByteBufCodecs.VAR_LONG.encode(buf, val.id());
+                    ByteBufCodecs.STRING_UTF8.encode(buf, val.itemId());
+                    ByteBufCodecs.VAR_LONG.encode(buf, val.unitPrice());
+                    ByteBufCodecs.VAR_INT.encode(buf, val.quantity());
+                    ByteBufCodecs.VAR_LONG.encode(buf, val.feeCopper());
+                    ByteBufCodecs.BOOL.encode(buf, val.isBuy());
+                    ByteBufCodecs.STRING_UTF8.encode(buf, val.counterpartyName());
+                    ByteBufCodecs.STRING_UTF8.encode(buf, val.timestamp());
+                },
+                buf -> new TradeHistoryEntry(
+                        ByteBufCodecs.VAR_LONG.decode(buf),
+                        ByteBufCodecs.STRING_UTF8.decode(buf),
+                        ByteBufCodecs.VAR_LONG.decode(buf),
+                        ByteBufCodecs.VAR_INT.decode(buf),
+                        ByteBufCodecs.VAR_LONG.decode(buf),
+                        ByteBufCodecs.BOOL.decode(buf),
+                        ByteBufCodecs.STRING_UTF8.decode(buf),
+                        ByteBufCodecs.STRING_UTF8.decode(buf)
+                )
+        );
+    }
+
     /* ========================================================================= */
     /* C2S Payloads                                                              */
     /* ========================================================================= */
 
-    public record RequestCatalogC2S(String query, String category, String subCategory, int page) implements CustomPacketPayload {
+    public record RequestCatalogC2S(String query, String category, String subCategory, int page, String sortBy, boolean activeOnly) implements CustomPacketPayload {
         public static final Type<RequestCatalogC2S> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(OmniMarketplace.MOD_ID, "request_catalog"));
         public static final StreamCodec<ByteBuf, RequestCatalogC2S> STREAM_CODEC = StreamCodec.composite(
                 ByteBufCodecs.STRING_UTF8, RequestCatalogC2S::query,
                 ByteBufCodecs.STRING_UTF8, RequestCatalogC2S::category,
                 ByteBufCodecs.STRING_UTF8, RequestCatalogC2S::subCategory,
                 ByteBufCodecs.VAR_INT, RequestCatalogC2S::page,
+                ByteBufCodecs.STRING_UTF8, RequestCatalogC2S::sortBy,
+                ByteBufCodecs.BOOL, RequestCatalogC2S::activeOnly,
                 RequestCatalogC2S::new
         );
         @Override
@@ -236,34 +297,38 @@ public class MarketPackets {
     /* S2C Payloads                                                              */
     /* ========================================================================= */
 
-    public record OpenMarketplaceS2C(long balance, int vaultCount, long vaultCoins) implements CustomPacketPayload {
+    public record OpenMarketplaceS2C(long balance, int vaultCount, long vaultCoins, boolean isLicensed) implements CustomPacketPayload {
         public static final Type<OpenMarketplaceS2C> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(OmniMarketplace.MOD_ID, "open_marketplace"));
         public static final StreamCodec<ByteBuf, OpenMarketplaceS2C> STREAM_CODEC = StreamCodec.composite(
                 ByteBufCodecs.VAR_LONG, OpenMarketplaceS2C::balance,
                 ByteBufCodecs.VAR_INT, OpenMarketplaceS2C::vaultCount,
                 ByteBufCodecs.VAR_LONG, OpenMarketplaceS2C::vaultCoins,
+                ByteBufCodecs.BOOL, OpenMarketplaceS2C::isLicensed,
                 OpenMarketplaceS2C::new
         );
         @Override
         public Type<? extends CustomPacketPayload> type() { return TYPE; }
     }
 
-    public record SyncAccountS2C(long balance, int vaultCount, long vaultCoins) implements CustomPacketPayload {
+    public record SyncAccountS2C(long balance, int vaultCount, long vaultCoins, boolean isLicensed) implements CustomPacketPayload {
         public static final Type<SyncAccountS2C> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(OmniMarketplace.MOD_ID, "sync_account"));
         public static final StreamCodec<ByteBuf, SyncAccountS2C> STREAM_CODEC = StreamCodec.composite(
                 ByteBufCodecs.VAR_LONG, SyncAccountS2C::balance,
                 ByteBufCodecs.VAR_INT, SyncAccountS2C::vaultCount,
                 ByteBufCodecs.VAR_LONG, SyncAccountS2C::vaultCoins,
+                ByteBufCodecs.BOOL, SyncAccountS2C::isLicensed,
                 SyncAccountS2C::new
         );
         @Override
         public Type<? extends CustomPacketPayload> type() { return TYPE; }
     }
 
-    public record SyncCatalogS2C(List<CatalogEntry> entries) implements CustomPacketPayload {
+    public record SyncCatalogS2C(List<CatalogEntry> entries, int totalMatches, int page) implements CustomPacketPayload {
         public static final Type<SyncCatalogS2C> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(OmniMarketplace.MOD_ID, "sync_catalog"));
         public static final StreamCodec<ByteBuf, SyncCatalogS2C> STREAM_CODEC = StreamCodec.composite(
                 CatalogEntry.STREAM_CODEC.apply(ByteBufCodecs.list()), SyncCatalogS2C::entries,
+                ByteBufCodecs.VAR_INT, SyncCatalogS2C::totalMatches,
+                ByteBufCodecs.VAR_INT, SyncCatalogS2C::page,
                 SyncCatalogS2C::new
         );
         @Override
@@ -293,22 +358,41 @@ public class MarketPackets {
         public Type<? extends CustomPacketPayload> type() { return TYPE; }
     }
 
-    public record SyncTransactionsS2C(List<OrderEntry> playerListings, List<OrderEntry> playerBuyOrders) implements CustomPacketPayload {
+    public record SyncTransactionsS2C(
+            List<OrderEntry> playerListings,
+            List<OrderEntry> playerBuyOrders,
+            List<VaultEntry> vaultItems,
+            List<TradeHistoryEntry> tradeHistory
+    ) implements CustomPacketPayload {
         public static final Type<SyncTransactionsS2C> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(OmniMarketplace.MOD_ID, "sync_transactions"));
         public static final StreamCodec<ByteBuf, SyncTransactionsS2C> STREAM_CODEC = StreamCodec.composite(
                 OrderEntry.STREAM_CODEC.apply(ByteBufCodecs.list()), SyncTransactionsS2C::playerListings,
                 OrderEntry.STREAM_CODEC.apply(ByteBufCodecs.list()), SyncTransactionsS2C::playerBuyOrders,
+                VaultEntry.STREAM_CODEC.apply(ByteBufCodecs.list()), SyncTransactionsS2C::vaultItems,
+                TradeHistoryEntry.STREAM_CODEC.apply(ByteBufCodecs.list()), SyncTransactionsS2C::tradeHistory,
                 SyncTransactionsS2C::new
         );
         @Override
         public Type<? extends CustomPacketPayload> type() { return TYPE; }
     }
 
-    public record OpenMerchantMasterS2C(int totalEmeralds, int emeraldBlocks, boolean hasLicense, int bankRows) implements CustomPacketPayload {
+    public record MarketFeedbackS2C(boolean success, String message) implements CustomPacketPayload {
+        public static final Type<MarketFeedbackS2C> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(OmniMarketplace.MOD_ID, "market_feedback"));
+        public static final StreamCodec<ByteBuf, MarketFeedbackS2C> STREAM_CODEC = StreamCodec.composite(
+                ByteBufCodecs.BOOL, MarketFeedbackS2C::success,
+                ByteBufCodecs.STRING_UTF8, MarketFeedbackS2C::message,
+                MarketFeedbackS2C::new
+        );
+        @Override
+        public Type<? extends CustomPacketPayload> type() { return TYPE; }
+    }
+
+    public record OpenMerchantMasterS2C(int pocketEmeralds, int bagEmeralds, int vaultEmeralds, boolean hasLicense, int bankRows) implements CustomPacketPayload {
         public static final Type<OpenMerchantMasterS2C> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(OmniMarketplace.MOD_ID, "open_merchant_master"));
         public static final StreamCodec<ByteBuf, OpenMerchantMasterS2C> STREAM_CODEC = StreamCodec.composite(
-                ByteBufCodecs.VAR_INT, OpenMerchantMasterS2C::totalEmeralds,
-                ByteBufCodecs.VAR_INT, OpenMerchantMasterS2C::emeraldBlocks,
+                ByteBufCodecs.VAR_INT, OpenMerchantMasterS2C::pocketEmeralds,
+                ByteBufCodecs.VAR_INT, OpenMerchantMasterS2C::bagEmeralds,
+                ByteBufCodecs.VAR_INT, OpenMerchantMasterS2C::vaultEmeralds,
                 ByteBufCodecs.BOOL, OpenMerchantMasterS2C::hasLicense,
                 ByteBufCodecs.VAR_INT, OpenMerchantMasterS2C::bankRows,
                 OpenMerchantMasterS2C::new

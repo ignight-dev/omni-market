@@ -5,6 +5,7 @@
   "entity.omni_marketplace.trading_post_merchant": "Trading Post Merchant",
   "key.categories.omni_marketplace": "Omni Marketplace",
   "key.omni_marketplace.open": "Open Trading Post",
+  "key.omni_marketplace.drop_emerald": "Drop Pocket Emerald",
   "gui.omni_marketplace.title": "Global Trading Post",
   "gui.omni_marketplace.tab.browse": "Browse Catalog",
   "gui.omni_marketplace.tab.sell": "Sell Items",

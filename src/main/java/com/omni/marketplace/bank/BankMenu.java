@@ -60,6 +60,18 @@ public class BankMenu extends ChestMenu {
     }
 
     @Override
+    public boolean stillValid(Player player) {
+        if (player == null) return false;
+        if (player.level().isClientSide || player.hasPermissions(2)) {
+            return true;
+        }
+        return !player.level().getEntitiesOfClass(
+                com.omni.marketplace.entity.BankerEntity.class,
+                player.getBoundingBox().inflate(8.0D)
+        ).isEmpty();
+    }
+
+    @Override
     public ItemStack quickMoveStack(Player player, int index) {
         Slot slot = this.slots.get(index);
         if (slot == null || !slot.hasItem()) {

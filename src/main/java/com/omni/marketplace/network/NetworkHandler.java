@@ -129,5 +129,10 @@ public class NetworkHandler {
                 SyncTransactionsS2C.STREAM_CODEC,
                 ClientPayloadHandler::handleSyncTransactions
         );
+        registrar.playToClient(
+                MarketFeedbackS2C.TYPE,
+                MarketFeedbackS2C.STREAM_CODEC,
+                ClientPayloadHandler::handleMarketFeedback
+        );
     }
 }

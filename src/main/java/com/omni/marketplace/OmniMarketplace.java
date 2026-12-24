@@ -194,7 +194,10 @@ public class OmniMarketplace {
     public void onPlayerTick(net.neoforged.neoforge.event.tick.PlayerTickEvent.Post event) {
         if (event.getEntity() instanceof ServerPlayer player) {
             // 1. Auto-absorb any physical emeralds in inventory into the pocket counter (max 999)
-            absorbPhysicalEmeralds(player);
+            // Fast in-memory check first so we only hit pocket storage when emerald items are actually present
+            if (player.tickCount % 4 == 0 && hasPhysicalEmeralds(player.getInventory())) {
+                absorbPhysicalEmeralds(player);
+            }
 
             // 2. Guard against depositing soulbound license into external containers
             if (player.containerMenu != player.inventoryMenu) {
@@ -223,6 +226,16 @@ public class OmniMarketplace {
                 }
             }
         }
+    }
+
+    private static boolean hasPhysicalEmeralds(net.minecraft.world.entity.player.Inventory inv) {
+        for (int i = 0; i < inv.getContainerSize(); i++) {
+            ItemStack s = inv.getItem(i);
+            if (!s.isEmpty() && (s.is(net.minecraft.world.item.Items.EMERALD) || s.is(net.minecraft.world.item.Items.EMERALD_BLOCK))) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private void absorbPhysicalEmeralds(ServerPlayer player) {
@@ -308,6 +321,13 @@ public class OmniMarketplace {
                         CurrencyUtils.format(acc.vaultCopperAmount())
                 )));
             }
+        }
+    }
+
+    @SubscribeEvent
+    public void onPlayerLoggedOut(PlayerEvent.PlayerLoggedOutEvent event) {
+        if (event.getEntity() instanceof ServerPlayer player) {
+            DatabaseManager.getInstance().evictPlayerCache(player.getUUID());
         }
     }
 

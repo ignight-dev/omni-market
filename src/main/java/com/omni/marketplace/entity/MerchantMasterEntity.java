@@ -46,12 +46,13 @@ public class MerchantMasterEntity extends WanderingTrader {
     @Override
     public InteractionResult mobInteract(Player player, InteractionHand hand) {
         if (!this.level().isClientSide && player instanceof ServerPlayer serverPlayer) {
-            int totalEmeralds = EmeraldHelper.getTotalEmeralds(serverPlayer);
-            int emeraldBlocks = EmeraldHelper.getEmeraldBlocks(serverPlayer);
+            int pocketEmeralds = EmeraldHelper.getPocketEmeralds(serverPlayer);
+            int bagEmeralds = EmeraldHelper.getRawEmeralds(serverPlayer) + (EmeraldHelper.getEmeraldBlockItems(serverPlayer) * 9);
+            int vaultEmeralds = EmeraldHelper.getVaultEmeralds(serverPlayer);
             boolean hasLicense = LicenseHelper.hasLicense(serverPlayer);
             int bankRows = com.omni.marketplace.db.DatabaseManager.getInstance().getBankRows(serverPlayer.getUUID());
 
-            PacketDistributor.sendToPlayer(serverPlayer, new OpenMerchantMasterS2C(totalEmeralds, emeraldBlocks, hasLicense, bankRows));
+            PacketDistributor.sendToPlayer(serverPlayer, new OpenMerchantMasterS2C(pocketEmeralds, bagEmeralds, vaultEmeralds, hasLicense, bankRows));
             this.playSound(SoundEvents.VILLAGER_YES, 1.0F, 1.0F);
         }
         return InteractionResult.sidedSuccess(this.level().isClientSide);

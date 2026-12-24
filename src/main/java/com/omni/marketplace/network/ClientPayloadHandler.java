@@ -1,7 +1,11 @@
 package com.omni.marketplace.network;
 
+import com.omni.marketplace.client.FavoritesClientState;
 import com.omni.marketplace.client.screen.MarketplaceScreen;
+import com.omni.marketplace.client.screen.MerchantMasterScreen;
 import com.omni.marketplace.network.MarketPackets.*;
+import com.omni.marketplace.util.EmeraldHelper;
+import com.omni.marketplace.util.LicenseHelper;
 import net.minecraft.client.Minecraft;
 import net.neoforged.neoforge.network.handling.IPayloadContext;
 
@@ -9,6 +13,7 @@ public class ClientPayloadHandler {
 
     public static void handleOpenMarketplace(OpenMarketplaceS2C payload, IPayloadContext context) {
         context.enqueueWork(() -> {
+            LicenseHelper.setClientLicensed(payload.isLicensed());
             Minecraft mc = Minecraft.getInstance();
             MarketplaceScreen screen = new MarketplaceScreen();
             screen.updateAccount(payload.balance(), payload.vaultCount(), payload.vaultCoins());
@@ -18,13 +23,15 @@ public class ClientPayloadHandler {
 
     public static void handleOpenMerchantMaster(OpenMerchantMasterS2C payload, IPayloadContext context) {
         context.enqueueWork(() -> {
+            LicenseHelper.setClientLicensed(payload.hasLicense());
             Minecraft mc = Minecraft.getInstance();
-            if (mc.screen instanceof com.omni.marketplace.client.screen.MerchantMasterScreen screen) {
-                screen.updateData(payload.totalEmeralds(), payload.emeraldBlocks(), payload.hasLicense(), payload.bankRows());
+            if (mc.screen instanceof MerchantMasterScreen screen) {
+                screen.updateData(payload.pocketEmeralds(), payload.bagEmeralds(), payload.vaultEmeralds(), payload.hasLicense(), payload.bankRows());
             } else {
-                mc.setScreen(new com.omni.marketplace.client.screen.MerchantMasterScreen(
-                        payload.totalEmeralds(),
-                        payload.emeraldBlocks(),
+                mc.setScreen(new MerchantMasterScreen(
+                        payload.pocketEmeralds(),
+                        payload.bagEmeralds(),
+                        payload.vaultEmeralds(),
                         payload.hasLicense(),
                         payload.bankRows()
                 ));
@@ -34,6 +41,7 @@ public class ClientPayloadHandler {
 
     public static void handleSyncAccount(SyncAccountS2C payload, IPayloadContext context) {
         context.enqueueWork(() -> {
+            LicenseHelper.setClientLicensed(payload.isLicensed());
             Minecraft mc = Minecraft.getInstance();
             if (mc.screen instanceof MarketplaceScreen screen) {
                 screen.updateAccount(payload.balance(), payload.vaultCount(), payload.vaultCoins());
@@ -43,10 +51,10 @@ public class ClientPayloadHandler {
 
     public static void handleSyncEmeralds(SyncEmeraldsS2C payload, IPayloadContext context) {
         context.enqueueWork(() -> {
-            com.omni.marketplace.util.EmeraldHelper.setClientEmeralds(payload.pocketEmeralds(), payload.vaultEmeralds());
+            EmeraldHelper.setClientEmeralds(payload.pocketEmeralds(), payload.vaultEmeralds());
             Minecraft mc = Minecraft.getInstance();
-            if (mc.screen instanceof com.omni.marketplace.client.screen.MerchantMasterScreen screen) {
-                screen.updateEmeralds(payload.pocketEmeralds());
+            if (mc.screen instanceof MerchantMasterScreen screen) {
+                screen.updateEmeralds(payload.pocketEmeralds(), payload.vaultEmeralds());
             }
         });
     }
@@ -55,7 +63,7 @@ public class ClientPayloadHandler {
         context.enqueueWork(() -> {
             Minecraft mc = Minecraft.getInstance();
             if (mc.screen instanceof MarketplaceScreen screen) {
-                screen.updateCatalog(payload.entries());
+                screen.updateCatalog(payload.entries(), payload.totalMatches(), payload.page());
             }
         });
     }
@@ -71,7 +79,7 @@ public class ClientPayloadHandler {
 
     public static void handleSyncFavorites(SyncFavoritesS2C payload, IPayloadContext context) {
         context.enqueueWork(() -> {
-            com.omni.marketplace.client.FavoritesClientState.setFavorites(payload.favoriteItemIds());
+            FavoritesClientState.setFavorites(payload.favoriteItemIds());
             Minecraft mc = Minecraft.getInstance();
             if (mc.screen instanceof MarketplaceScreen screen) {
                 screen.updateFavorites(payload.favoriteItemIds());
@@ -83,7 +91,16 @@ public class ClientPayloadHandler {
         context.enqueueWork(() -> {
             Minecraft mc = Minecraft.getInstance();
             if (mc.screen instanceof MarketplaceScreen screen) {
-                screen.updateTransactions(payload.playerListings(), payload.playerBuyOrders());
+                screen.updateTransactions(payload.playerListings(), payload.playerBuyOrders(), payload.vaultItems(), payload.tradeHistory());
+            }
+        });
+    }
+
+    public static void handleMarketFeedback(MarketFeedbackS2C payload, IPayloadContext context) {
+        context.enqueueWork(() -> {
+            Minecraft mc = Minecraft.getInstance();
+            if (mc.screen instanceof MarketplaceScreen screen) {
+                screen.showNotification(payload.success(), payload.message());
             }
         });
     }
