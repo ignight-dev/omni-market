@@ -23,9 +23,10 @@
       </a>
 
       <nav id="primary-nav" class="nav-links" aria-label="Primary navigation">
+        <a href="#screenshots">Screenshots</a>
         <a href="#simulator">UI Demo</a>
         <a href="#guild-npcs">Guild NPCs</a>
-        <a href="#architecture">Multiplayer &amp; Tech</a>
+        <a href="#architecture">Tech</a>
         <a href="#commands">Commands</a>
         <a href="#download">Beta Release</a>
       </nav>
@@ -79,78 +80,186 @@
           </div>
         </div>
 
-        <aside class="medieval-frame hero-dossier" aria-label="Global Order Book and Build Verification Snapshot">
-          <div class="hero-dossier-head">
-            <span class="hero-dossier-title">
-              <img class="mc-sprite mc-sprite-sm" src="assets/mc/chest.png" alt="Trading Post">
-              <span>GLOBAL ORDER BOOK SNAPSHOT</span>
-            </span>
-            <span class="mono hero-version-tag">NeoForge 1.21.1</span>
-          </div>
-
-          <div class="hero-ticker">
-            <a href="#simulator" class="hero-ticker-row">
-              <span class="ticker-item">
-                <span class="mc-item-slot"><img class="mc-sprite mc-sprite-sm" src="assets/mc/diamond.png" alt=""></span>
-                <span>Diamond</span>
-              </span>
-              <span class="mono ticker-price"><span class="c-copper">5s</span> Ask</span>
-              <span class="mono ticker-bid"><span class="c-gold">4s 50c</span> Bid</span>
-            </a>
-
-            <a href="#simulator" class="hero-ticker-row">
-              <span class="ticker-item">
-                <span class="mc-item-slot"><img class="mc-sprite mc-sprite-sm" src="assets/mc/netherite_scrap.png" alt=""></span>
-                <span>Netherite Scrap</span>
-              </span>
-              <span class="mono ticker-price"><span class="c-copper">32s</span> Ask</span>
-              <span class="mono ticker-bid"><span class="c-gold">28s 50c</span> Bid</span>
-            </a>
-
-            <a href="#simulator" class="hero-ticker-row">
-              <span class="ticker-item">
-                <span class="mc-item-slot"><span class="mc-glint-wrap"><img class="mc-sprite mc-sprite-sm" src="assets/mc/diamond_sword.png" alt=""></span></span>
-                <span>Diamond Sword</span>
-              </span>
-              <span class="mono ticker-price"><span class="c-copper">12s 50c</span> Ask</span>
-              <span class="mono ticker-bid"><span class="c-gold">10s 20c</span> Bid</span>
-            </a>
-
-            <a href="#simulator" class="hero-ticker-row">
-              <span class="ticker-item">
-                <span class="mc-item-slot"><img class="mc-sprite mc-sprite-sm" src="assets/mc/emerald.png" alt=""></span>
-                <span>Coin Exchange Mint</span>
-              </span>
-              <span class="mono ticker-price"><span class="c-emerald">1 Em = 1s</span></span>
-              <span class="mono ticker-bid"><span class="c-silver">0% Fee</span></span>
-            </a>
-          </div>
-
-          <div class="hero-verify-bar">
-            <div class="hero-verify-meta">
-              <img class="mc-sprite mc-sprite-sm" src="assets/mc/paper.png" alt="">
-              <span>SHA-256: <code class="mono">ad656172…a61db4</code></span>
-            </div>
+        <figure class="medieval-frame hero-visual">
+          <button
+            class="shot-zoom-btn"
+            type="button"
+            data-shot-src="assets/screenshots/trading-post-catalog.png"
+            data-shot-title="Trading Post UI (MarketplaceScreen)"
+            data-shot-desc="Live in-game Trading Post showing Market Catalog tabs, 8-category left rail, debounced search, dynamic SubCategory pills, Ask/Bid/Sup/Dem table, and 1,291 indexed catalog items."
+            aria-label="Inspect full-size In-Game Trading Post UI screenshot">
+            <img src="assets/screenshots/trading-post-catalog.png" alt="In-game Omni Marketplace Trading Post GUI showing the Market Catalog tab, left CategoryRail, search bar, SubCategory pill filter, and item order book columns.">
+          </button>
+          <figcaption class="hero-caption">
+            <span>In-Game <code class="mono">MarketplaceScreen</code> · 1,291 Catalog Items</span>
             <a id="hero-virustotal-link" class="hero-vt-link" href="https://www.virustotal.com/gui/file/ad656172cd05e70a857014b66a1e77c8b86e2a52e428be805adc51b1c0a61db4?nocache=1" target="_blank" rel="noopener noreferrer">
-              VirusTotal Scan ↗
+              SHA-256 · VirusTotal Scan ↗
             </a>
-          </div>
+          </figcaption>
+        </figure>
+      </div>
+    </section>
 
-          <div class="hero-caption">
-            <span>Theme: <code class="mono">MarketTheme.java</code></span>
-            <span class="currency-legend">
-              <span class="c-gold">● Gold</span>
-              <span class="c-silver">● Silver</span>
-              <span class="c-copper">● Copper</span>
-              <span class="c-emerald">◆ Emerald</span>
-            </span>
-          </div>
-        </aside>
+    <!-- In-Game Screenshots Showcase -->
+    <section id="screenshots" class="section section-alt">
+      <div class="container">
+        <div class="section-head">
+          <h2>In-Game Mod Showcase</h2>
+          <div class="medieval-divider"><span>❖</span></div>
+          <p>
+            Captured directly inside Minecraft NeoForge 1.21.1: guild banking interfaces, permanent &amp; field-dispatched merchant NPCs, soulbound charters, and the real-time Emerald Pouch HUD. Click any screenshot to inspect full resolution.
+          </p>
+        </div>
+
+        <div class="showcase-filter-row" role="tablist" aria-label="Filter in-game screenshots">
+          <button class="ctrl-pill is-active" type="button" data-gallery-filter="all" aria-selected="true">All Screenshots (8)</button>
+          <button class="ctrl-pill" type="button" data-gallery-filter="ui" aria-selected="false">Screens &amp; Overlays</button>
+          <button class="ctrl-pill" type="button" data-gallery-filter="npc" aria-selected="false">Guild NPCs</button>
+          <button class="ctrl-pill" type="button" data-gallery-filter="item" aria-selected="false">Items &amp; HUD</button>
+        </div>
+
+        <div class="showcase-grid" id="showcase-grid">
+          <figure class="medieval-frame shot-card is-featured" data-gallery-cat="ui">
+            <button
+              class="shot-zoom-btn"
+              type="button"
+              data-shot-src="assets/screenshots/ui-merchant-master.png"
+              data-shot-title="Grand Imperial Merchant Master (MerchantMasterScreen)"
+              data-shot-desc="Royal Charter Registry showing spendable emeralds, permanent Imperial Merchant License (576 Emeralds), Trader's Dispatch Book (200 Emeralds), and Personal Bank Vault row expansions (300–999 Emeralds)."
+              aria-label="Inspect Grand Imperial Merchant Master screen screenshot">
+              <img src="assets/screenshots/ui-merchant-master.png" alt="Grand Imperial Merchant Master in-game screen showing charter license purchase, dispatch book, and bank vault expansion tiers.">
+            </button>
+            <figcaption class="shot-cap">
+              <span class="shot-tag">Interface</span>
+              <h3>Grand Imperial Merchant Master</h3>
+              <p>Charter license registry, Trader's Dispatch Books, and permanent 2-to-6-row vault upgrades.</p>
+            </figcaption>
+          </figure>
+
+          <figure class="medieval-frame shot-card is-featured" data-gallery-cat="ui">
+            <button
+              class="shot-zoom-btn"
+              type="button"
+              data-shot-src="assets/screenshots/ui-bank-vault.png"
+              data-shot-title="Imperial Bank Vault &amp; Vault Services (BankVaultOverlay)"
+              data-shot-desc="Personal Bank Vault storage paired with the gold-framed Vault Services sidebar featuring Pocket Emerald reserve controls (+ Deposit All, -64, Fill) and the two-step safe Incinerator."
+              aria-label="Inspect Imperial Bank Vault UI screenshot">
+              <img src="assets/screenshots/ui-bank-vault.png" alt="In-game Imperial Bank Vault GUI paired with the Vault Services sidebar and armed Incinerator panel.">
+            </button>
+            <figcaption class="shot-cap">
+              <span class="shot-tag">Interface</span>
+              <h3>Imperial Bank Vault &amp; Vault Services</h3>
+              <p>Expandable 18-to-54-slot vault beside live Emerald Reserve controls and the safe Incinerator.</p>
+            </figcaption>
+          </figure>
+
+          <figure class="medieval-frame shot-card" data-gallery-cat="npc">
+            <button
+              class="shot-zoom-btn"
+              type="button"
+              data-shot-src="assets/screenshots/npc-trading-post-merchant.png"
+              data-shot-title="Guild Trading Post Merchant NPC"
+              data-shot-desc="Permanent Guild Trading Post Merchant steward spawned with /market admin spawn merchant, providing direct access to the shared SQLite order book."
+              aria-label="Inspect Guild Trading Post Merchant NPC screenshot">
+              <img src="assets/screenshots/npc-trading-post-merchant.png" alt="Guild Trading Post Merchant NPC standing in a birch forest with Emerald Pouch HUD visible at bottom right.">
+            </button>
+            <figcaption class="shot-cap">
+              <span class="shot-tag">Guild NPC</span>
+              <h3>Guild Trading Post Merchant</h3>
+              <p>Primary market broker granting access to the catalog, ledgers, and Coin Exchange.</p>
+            </figcaption>
+          </figure>
+
+          <figure class="medieval-frame shot-card" data-gallery-cat="npc">
+            <button
+              class="shot-zoom-btn"
+              type="button"
+              data-shot-src="assets/screenshots/npc-merchant-master.png"
+              data-shot-title="Grand Merchant Master NPC"
+              data-shot-desc="Grand Merchant Master NPC managing official trading charters, dispatch tomes, and vault expansions."
+              aria-label="Inspect Grand Merchant Master NPC screenshot">
+              <img src="assets/screenshots/npc-merchant-master.png" alt="Grand Merchant Master NPC spawned in-world with overhead gold nameplate.">
+            </button>
+            <figcaption class="shot-cap">
+              <span class="shot-tag">Guild NPC</span>
+              <h3>Grand Merchant Master NPC</h3>
+              <p>Overviews merchant licensing and expandable storage progression across the realm.</p>
+            </figcaption>
+          </figure>
+
+          <figure class="medieval-frame shot-card" data-gallery-cat="npc">
+            <button
+              class="shot-zoom-btn"
+              type="button"
+              data-shot-src="assets/screenshots/npc-imperial-banker.png"
+              data-shot-title="Imperial Banker NPC"
+              data-shot-desc="Imperial Banker NPC opening your expanded Personal Bank Vault, Vault Services overlay, and 9,999,999 Emerald reserve."
+              aria-label="Inspect Imperial Banker NPC screenshot">
+              <img src="assets/screenshots/npc-imperial-banker.png" alt="Imperial Banker NPC standing in birch woods with gold overhead tag and hotbar HUD.">
+            </button>
+            <figcaption class="shot-cap">
+              <span class="shot-tag">Guild NPC</span>
+              <h3>Imperial Banker NPC</h3>
+              <p>Proximity-validated steward for personal vault storage, reserves, and safe disposal.</p>
+            </figcaption>
+          </figure>
+
+          <figure class="medieval-frame shot-card" data-gallery-cat="item">
+            <button
+              class="shot-zoom-btn"
+              type="button"
+              data-shot-src="assets/screenshots/item-merchant-license.png"
+              data-shot-title="Imperial Merchant License Deed"
+              data-shot-desc="Consumable soulbound deed item with enchant glint; right-click or activate via MerchantMasterScreen to permanently unlock market selling without using an inventory slot."
+              aria-label="Inspect Imperial Merchant License item screenshot">
+              <img src="assets/screenshots/item-merchant-license.png" alt="Player holding an enchanted glowing Imperial Merchant License paper deed in first-person view.">
+            </button>
+            <figcaption class="shot-cap">
+              <span class="shot-tag">Charter Item</span>
+              <h3>Imperial Merchant License</h3>
+              <p>Soulbound enchanted deed consumed once to unlock selling without reserving a slot.</p>
+            </figcaption>
+          </figure>
+
+          <figure class="medieval-frame shot-card" data-gallery-cat="item">
+            <button
+              class="shot-zoom-btn"
+              type="button"
+              data-shot-src="assets/screenshots/item-dispatch-book.png"
+              data-shot-title="Trader's Dispatch Book &amp; Emerald Pouch HUD"
+              data-shot-desc="Consumable Trader's Dispatch Book tome with live 100 Pocket Emeralds displayed inside the bottom-right EmeraldPouchOverlay widget."
+              aria-label="Inspect Trader's Dispatch Book and Emerald Pouch HUD screenshot">
+              <img src="assets/screenshots/item-dispatch-book.png" alt="Player holding Trader's Dispatch Book with 100 Pocket Emeralds shown in the Emerald Pouch HUD.">
+            </button>
+            <figcaption class="shot-cap">
+              <span class="shot-tag">Item &amp; HUD</span>
+              <h3>Trader's Dispatch Book &amp; HUD</h3>
+              <p>Summons field market brokers on demand alongside the 0–999 Pocket Emerald overlay.</p>
+            </figcaption>
+          </figure>
+
+          <figure class="medieval-frame shot-card" data-gallery-cat="npc">
+            <button
+              class="shot-zoom-btn"
+              type="button"
+              data-shot-src="assets/screenshots/npc-dispatch-merchant-timer.png"
+              data-shot-title="Timed Wild Guild Merchant [09:50]"
+              data-shot-desc="Temporary Guild Merchant spawned in the wild by a Trader's Dispatch Book, displaying a live 10-minute despawn timer overhead while players trade."
+              aria-label="Inspect timed Wild Guild Merchant screenshot">
+              <img src="assets/screenshots/npc-dispatch-merchant-timer.png" alt="Field-summoned Guild Merchant NPC displaying a live 09:50 countdown timer overhead.">
+            </button>
+            <figcaption class="shot-cap">
+              <span class="shot-tag">Field Dispatch</span>
+              <h3>Wild Guild Merchant [09:50]</h3>
+              <p>Live 10-minute dispatch timer letting parties trade safely from distant expeditions.</p>
+            </figcaption>
+          </figure>
+        </div>
       </div>
     </section>
 
     <!-- Interactive Trading Post UI Demo -->
-    <section id="simulator" class="section section-alt">
+    <section id="simulator" class="section">
       <div class="container">
         <div class="section-head">
           <h2>Interactive Trading Post Preview</h2>
@@ -413,7 +522,7 @@
     </section>
 
     <!-- Guild NPCs & Systems -->
-    <section id="guild-npcs" class="section">
+    <section id="guild-npcs" class="section section-alt">
       <div class="container">
         <div class="section-head">
           <h2>Three Guild NPCs &amp; Progression</h2>
@@ -467,7 +576,7 @@
     </section>
 
     <!-- Architecture, Multiplayer & Commands -->
-    <section id="architecture" class="section section-alt">
+    <section id="architecture" class="section">
       <div class="container">
         <div class="section-head">
           <h2>Unified World Economy &amp; Server Hardening</h2>
@@ -525,7 +634,7 @@
     </section>
 
     <!-- Download & Verification -->
-    <section id="download" class="section">
+    <section id="download" class="section section-alt">
       <div class="container">
         <div class="medieval-frame release-panel">
           <div>
@@ -581,6 +690,24 @@
       </div>
     </div>
   </footer>
+
+  <!-- Full-Resolution Screenshot Lightbox -->
+  <div id="lightbox-backdrop" class="lightbox-backdrop" role="dialog" aria-modal="true" aria-labelledby="lightbox-title" hidden>
+    <div class="medieval-frame lightbox-dialog">
+      <div class="lightbox-head">
+        <h3 id="lightbox-title" class="lightbox-title">In-Game Screenshot</h3>
+        <div class="lightbox-controls">
+          <button id="lightbox-prev" class="btn btn-sm" type="button" aria-label="Previous screenshot">◀ Prev</button>
+          <button id="lightbox-next" class="btn btn-sm" type="button" aria-label="Next screenshot">Next ▶</button>
+          <button id="lightbox-close" class="btn btn-crimson btn-sm" type="button" aria-label="Close screenshot viewer">✕ Close</button>
+        </div>
+      </div>
+      <div class="lightbox-media">
+        <img id="lightbox-img" src="" alt="">
+      </div>
+      <p id="lightbox-desc" class="lightbox-desc"></p>
+    </div>
+  </div>
 
   <script src="app.js"></script>
 </body>
