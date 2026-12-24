@@ -11,7 +11,7 @@
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' fill='%23141318' stroke='%23d4af37' stroke-width='4'/%3E%3Cpath d='M32 10 L54 32 L32 54 L10 32 Z' fill='%231b5028' stroke='%23d4af37' stroke-width='3'/%3E%3C/svg%3E">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700&family=Jersey+15&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&family=Silkscreen:wght@400;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
@@ -101,191 +101,257 @@
           <h2>Interactive Trading Post Preview</h2>
           <div class="medieval-divider"><span>❖</span></div>
           <p>
-            Explore the actual 4-tab GUI workflow rendered with the mod's hammered-iron, antique-gold, emerald-seal, and vellum color tokens. Click any item to test order-book matching and GW2 fee math.
+            Faithful interactive recreation of <code class="mono">MarketplaceScreen.java</code> using extracted Minecraft 1.21.1 item &amp; block sprites, pixel typography, and the mod's exact <code class="mono">MarketTheme.java</code> layout.
           </p>
         </div>
 
-        <div id="market-simulator" class="medieval-frame sim-shell">
-          <div class="sim-topbar">
-            <div class="sim-title-group">
-              <span class="sim-title">❖ GLOBAL TRADING POST</span>
-              <span id="sim-license-pill" class="sim-license-status">✔ LICENSED MERCHANT</span>
-            </div>
-            <div class="sim-wallets">
-              <div class="sim-wallet-chip">
-                <span style="color: var(--text-muted)">Purse:</span>
-                <span id="sim-purse-display"></span>
+        <div class="mc-stage">
+          <div id="market-simulator" class="mc-gui medieval-frame sim-shell">
+            <!-- Top Header Bar matching MarketplaceScreen.renderHeader -->
+            <div class="sim-topbar">
+              <div class="sim-title-group">
+                <span class="sim-title">❖ GLOBAL TRADING POST</span>
               </div>
-              <div class="sim-wallet-chip">
-                <span style="color: var(--text-muted)">Vault:</span>
-                <span id="sim-vault-summary" class="c-gold"></span>
+              <div class="sim-wallets">
+                <span class="sim-wallet-item">Purse: <span id="sim-purse-display"></span></span>
+                <span class="sim-wallet-item">Vault: <span id="sim-vault-summary"></span></span>
+                <button id="sim-claim-all-btn" class="mc-bevel-btn is-amber" type="button">Claim All</button>
               </div>
             </div>
-          </div>
 
-          <div class="sim-tabs" role="tablist" aria-label="Trading Post tabs">
-            <button id="sim-tab-browse" class="sim-tab is-active" type="button" role="tab" aria-selected="true" data-tab="browse">⚔ Market Catalog</button>
-            <button id="sim-tab-sell" class="sim-tab" type="button" role="tab" aria-selected="false" data-tab="sell">✦ Merchant's Bag</button>
-            <button id="sim-tab-ledgers" class="sim-tab" type="button" role="tab" aria-selected="false" data-tab="ledgers">❖ Guild Ledgers</button>
-            <button id="sim-tab-exchange" class="sim-tab" type="button" role="tab" aria-selected="false" data-tab="exchange">⚖ Coin Exchange</button>
-          </div>
+            <!-- 4-Tab Bar matching CustomTabButton -->
+            <div class="sim-tabs" role="tablist" aria-label="Trading Post tabs">
+              <button id="sim-tab-browse" class="sim-tab is-active" type="button" role="tab" aria-selected="true" data-tab="browse">⚔ Market Catalog</button>
+              <button id="sim-tab-sell" class="sim-tab" type="button" role="tab" aria-selected="false" data-tab="sell">✦ Merchant's Bag</button>
+              <button id="sim-tab-ledgers" class="sim-tab" type="button" role="tab" aria-selected="false" data-tab="ledgers">❖ Guild Ledgers</button>
+              <button id="sim-tab-exchange" class="sim-tab" type="button" role="tab" aria-selected="false" data-tab="exchange">⚖ Coin Exchange</button>
+            </div>
 
-          <div class="sim-body">
-            <!-- Tab 1: Market Catalog -->
-            <div id="panel-browse" class="sim-panel">
-              <div class="catalog-layout">
-                <aside class="cat-rail" aria-label="Catalog categories">
-                  <button class="cat-btn is-active" type="button" data-cat="all">All Items</button>
-                  <button class="cat-btn" type="button" data-cat="watchlist">★ Watchlist</button>
-                  <div class="cat-divider"></div>
-                  <button class="cat-btn" type="button" data-cat="materials">Materials</button>
-                  <button class="cat-btn" type="button" data-cat="tools">Tools &amp; Gear</button>
-                  <button class="cat-btn" type="button" data-cat="food">Consumables</button>
-                  <button class="cat-btn" type="button" data-cat="blocks">Blocks</button>
-                </aside>
+            <div class="sim-body">
+              <!-- Tab 1: Market Catalog (BrowseTabView + CategoryRail) -->
+              <div id="panel-browse" class="sim-panel">
+                <div class="catalog-layout">
+                  <aside class="cat-rail" aria-label="Category Rail">
+                    <button class="cat-btn is-active" type="button" data-cat="ALL" data-tooltip="All Items">
+                      <img class="mc-sprite mc-sprite-sm" src="assets/mc/chest.png" alt="All Items">
+                    </button>
+                    <button class="cat-btn" type="button" data-cat="FAVORITES" data-tooltip="★ Watchlist">
+                      <img class="mc-sprite mc-sprite-sm" src="assets/mc/nether_star.png" alt="Watchlist">
+                    </button>
+                    <div class="cat-divider"></div>
+                    <button class="cat-btn" type="button" data-cat="WEAPONS_ARMOR" data-tooltip="Weapons &amp; Armor">
+                      <img class="mc-sprite mc-sprite-sm" src="assets/mc/diamond_sword.png" alt="Weapons and Armor">
+                    </button>
+                    <button class="cat-btn" type="button" data-cat="TOOLS" data-tooltip="Tools">
+                      <img class="mc-sprite mc-sprite-sm" src="assets/mc/diamond_pickaxe.png" alt="Tools">
+                    </button>
+                    <button class="cat-btn" type="button" data-cat="MATERIALS" data-tooltip="Crafting Materials">
+                      <img class="mc-sprite mc-sprite-sm" src="assets/mc/iron_ingot.png" alt="Crafting Materials">
+                    </button>
+                    <button class="cat-btn" type="button" data-cat="CONSUMABLES" data-tooltip="Food &amp; Potions">
+                      <img class="mc-sprite mc-sprite-sm" src="assets/mc/golden_apple.png" alt="Food and Potions">
+                    </button>
+                    <button class="cat-btn" type="button" data-cat="BLOCKS" data-tooltip="Building Blocks">
+                      <img class="mc-sprite mc-sprite-sm" src="assets/mc/bricks.png" alt="Building Blocks">
+                    </button>
+                    <button class="cat-btn" type="button" data-cat="SPECIAL" data-tooltip="Special Items">
+                      <img class="mc-sprite mc-sprite-sm" src="assets/mc/totem_of_undying.png" alt="Special Items">
+                    </button>
+                  </aside>
 
-                <div class="catalog-main">
-                  <div class="catalog-controls">
-                    <div class="search-wrap">
-                      <input id="sim-search-input" class="sim-input" type="text" placeholder="Search items or mod ID (e.g. diamond, minecraft)...">
-                      <button id="sim-search-clear" class="search-clear" type="button" aria-label="Clear search">✕</button>
+                  <div class="catalog-main">
+                    <div class="catalog-controls">
+                      <div class="search-wrap">
+                        <input id="sim-search-input" class="sim-input" type="text" placeholder="Search items or mod ID...">
+                        <button id="sim-search-clear" class="search-clear" type="button" aria-label="Clear search">✕</button>
+                      </div>
+                      <button id="sim-active-toggle" class="ctrl-pill" type="button">○ All Goods</button>
+                      <button id="sim-sort-btn" class="mc-bevel-btn" type="button">⇅ Activity</button>
                     </div>
-                    <button id="sim-active-toggle" class="ctrl-pill" type="button">Active Only: OFF</button>
-                    <button id="sim-sort-btn" class="ctrl-pill" type="button">Sort: Activity</button>
+
+                    <div id="sim-subpills" class="subpill-row" aria-label="Sub-categories"></div>
+
+                    <div class="catalog-table-wrap">
+                      <table class="catalog-table">
+                        <thead>
+                          <tr>
+                            <th>★ &nbsp; Item</th>
+                            <th>Ask</th>
+                            <th>Bid</th>
+                            <th>Sup/Dem</th>
+                            <th style="text-align: right;">Trade</th>
+                          </tr>
+                        </thead>
+                        <tbody id="sim-catalog-tbody"></tbody>
+                      </table>
+                      <div class="pag-bar">
+                        <button id="sim-prev-page" class="mc-bevel-btn" type="button" disabled>◀ Prev</button>
+                        <span id="sim-page-label">Page 1 / 1 (12 items)</span>
+                        <button id="sim-next-page" class="mc-bevel-btn" type="button" disabled>Next ▶</button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Tab 2: Merchant's Bag (SellTabView) -->
+              <div id="panel-sell" class="sim-panel" hidden>
+                <p class="bag-header-line">❖ <span class="c-gold">MERCHANT'S INVENTORY BAG — SELECT GOOD TO LIST</span></p>
+                <p class="bag-sub-line">Click any tradeable item to configure price, instant-sell to bids, or place a listing.</p>
+                <div class="bag-layout">
+                  <div class="bag-grid-card">
+                    <div id="sim-bag-main" class="bag-grid"></div>
+                    <div class="bag-hotbar-divider"></div>
+                    <div id="sim-bag-hotbar" class="bag-grid"></div>
+                  </div>
+                  <div id="sim-bag-inspector" class="bag-inspector"></div>
+                </div>
+              </div>
+
+              <!-- Tab 3: Guild Ledgers (LedgersTabView) -->
+              <div id="panel-ledgers" class="sim-panel" hidden>
+                <div class="ledger-top">
+                  <div class="ledger-subtabs">
+                    <button id="ledger-sub-orders" class="ctrl-pill is-active" type="button" data-subtab="orders">Active Orders</button>
+                    <button id="ledger-sub-vault" class="ctrl-pill" type="button" data-subtab="vault">Collection Vault</button>
+                    <button id="ledger-sub-history" class="ctrl-pill" type="button" data-subtab="history">Trade History</button>
+                  </div>
+                  <button id="ledger-refresh-btn" class="mc-bevel-btn" type="button" style="color: var(--text-gold);">⟳ Refresh</button>
+                </div>
+                <div id="sim-ledgers-content"></div>
+              </div>
+
+              <!-- Tab 4: Coin Exchange (ExchangeTabView) -->
+              <div id="panel-exchange" class="sim-panel" hidden>
+                <p class="bag-header-line">❖ <span class="c-gold">ROYAL COIN &amp; EMERALD EXCHANGE MINT</span></p>
+                <p class="bag-sub-line">Convert emeralds to market coins at fixed imperial rates (0% fee).</p>
+                <div id="sim-exchange-strip" class="exchange-strip"></div>
+                <div class="exchange-grid">
+                  <div class="exchange-card">
+                    <h4 class="c-emerald">DEPOSIT EMERALDS → PURSE</h4>
+                    <button id="ex-dep-1" class="mc-bevel-btn is-emerald" type="button">
+                      <img class="mc-sprite mc-sprite-sm" src="assets/mc/emerald.png" alt=""> Deposit 1 Emerald (+1s)
+                    </button>
+                    <button id="ex-dep-9" class="mc-bevel-btn is-emerald" type="button">
+                      <img class="mc-sprite mc-sprite-sm" src="assets/mc/emerald_block.png" alt=""> Deposit 1 Block (+9s)
+                    </button>
+                    <button id="ex-dep-64" class="mc-bevel-btn is-amber" type="button">Deposit 64 Emeralds (+64s)</button>
+                    <button id="ex-dep-all" class="mc-bevel-btn is-amber" type="button">Deposit All</button>
+                  </div>
+                  <div class="exchange-card">
+                    <h4 class="c-gold">WITHDRAW PURSE → EMERALDS</h4>
+                    <button id="ex-wd-1" class="mc-bevel-btn is-crimson" type="button">
+                      <img class="mc-sprite mc-sprite-sm" src="assets/mc/emerald.png" alt=""> Withdraw 1 Emerald (-1s)
+                    </button>
+                    <button id="ex-wd-9" class="mc-bevel-btn is-crimson" type="button">
+                      <img class="mc-sprite mc-sprite-sm" src="assets/mc/emerald_block.png" alt=""> Withdraw 1 Block (-9s)
+                    </button>
+                    <button id="ex-wd-64" class="mc-bevel-btn is-crimson" type="button">Withdraw 64 Emeralds (-64s)</button>
+                    <button id="ex-wd-fill" class="mc-bevel-btn is-amber" type="button">Fill Pocket</button>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Trade Modal Overlay matching TradeModal.java -->
+              <div id="sim-modal-backdrop" class="sim-modal-backdrop" hidden>
+                <div class="medieval-frame sim-modal" role="dialog" aria-modal="true" aria-labelledby="modal-item-title">
+                  <div class="modal-header">
+                    <span id="modal-title-heading" style="color: var(--text-title); font-weight: 700; font-size: 0.94rem;">❖ <span class="c-gold">PLACE BUY ORDER / BUY</span></span>
+                    <div style="display: flex; gap: 4px;">
+                      <button id="modal-star-btn" class="mc-bevel-btn" type="button" aria-label="Toggle watchlist" style="padding: 2px 6px;">☆</button>
+                      <button id="modal-close-btn" class="mc-bevel-btn is-crimson" type="button" style="padding: 2px 6px;">✕</button>
+                    </div>
                   </div>
 
-                  <div class="catalog-table-wrap">
-                    <table class="catalog-table">
-                      <thead>
-                        <tr>
-                          <th>Item</th>
-                          <th>Lowest Ask</th>
-                          <th>Highest Bid</th>
-                          <th>Supply</th>
-                          <th style="text-align: right;">Action</th>
-                        </tr>
-                      </thead>
-                      <tbody id="sim-catalog-tbody"></tbody>
-                    </table>
+                  <div class="modal-item-banner">
+                    <span id="modal-item-icon" class="mc-item-slot" style="width: 28px; height: 28px;"></span>
+                    <div>
+                      <div id="modal-item-title" class="c-gold" style="font-weight: 700; font-size: 0.94rem;">Item Name</div>
+                      <div id="modal-item-sub" style="font-size: 0.8rem; color: var(--text-primary);"></div>
+                    </div>
+                  </div>
+
+                  <div id="modal-analytics-bar" class="modal-analytics-bar"></div>
+
+                  <div class="modal-depth-grid">
+                    <div class="depth-box">
+                      <div class="depth-title c-copper">Sell Listings (Asks)</div>
+                      <div id="modal-asks-list"></div>
+                    </div>
+                    <div class="depth-box">
+                      <div class="depth-title c-emerald">Buy Orders (Bids)</div>
+                      <div id="modal-bids-list"></div>
+                    </div>
+                  </div>
+
+                  <div class="modal-mode-row">
+                    <button id="modal-mode-buy" class="mc-bevel-btn is-emerald" type="button">Buy (Bid) • Purse</button>
+                    <button id="modal-mode-sell" class="mc-bevel-btn" type="button">Sell (Ask) • Bag: 0</button>
+                  </div>
+
+                  <button id="modal-instant-btn" class="mc-bevel-btn is-emerald" type="button" style="width: 100%; margin-bottom: 8px;">⚡ Instant</button>
+
+                  <div class="modal-controls-row">
+                    <span style="color: var(--text-secondary);">Qty:</span>
+                    <button id="modal-qty-minus" class="mc-bevel-btn" type="button" style="padding: 2px 7px;">-</button>
+                    <input id="modal-qty-input" class="modal-num-input" type="number" min="1" max="9999" value="1" aria-label="Quantity">
+                    <button id="modal-qty-plus" class="mc-bevel-btn" type="button" style="padding: 2px 7px;">+</button>
+                    <button class="ctrl-pill" type="button" data-qty="1">1</button>
+                    <button class="ctrl-pill" type="button" data-qty="16">16</button>
+                    <button class="ctrl-pill" type="button" data-qty="64">64</button>
+                    <button id="modal-qty-max" class="mc-bevel-btn is-amber" type="button" style="padding: 2px 8px;">Max</button>
+                  </div>
+
+                  <div class="modal-controls-row">
+                    <span style="color: var(--text-muted);">Presets:</span>
+                    <button id="modal-preset-sugg" class="mc-bevel-btn" type="button" style="padding: 2px 8px; color: var(--text-gold);">Suggested</button>
+                    <button id="modal-preset-match" class="mc-bevel-btn" type="button" style="padding: 2px 8px;">Match Bid</button>
+                    <button id="modal-preset-beat" class="mc-bevel-btn" type="button" style="padding: 2px 8px; color: var(--text-success);">+1c Over</button>
+                  </div>
+
+                  <div class="modal-controls-row">
+                    <span style="color: var(--text-secondary);">Price:</span>
+                    <input id="modal-gold-input" class="modal-num-input" type="number" min="0" max="999999" value="0" aria-label="Gold" style="width: 48px;">
+                    <span class="c-gold">g</span>
+                    <input id="modal-silver-input" class="modal-num-input" type="number" min="0" max="99" value="1" aria-label="Silver" style="width: 38px;">
+                    <span class="c-silver">s</span>
+                    <input id="modal-copper-input" class="modal-num-input" type="number" min="0" max="99" value="0" aria-label="Copper" style="width: 38px;">
+                    <span class="c-copper">c</span>
+                    <div style="display: inline-flex; gap: 3px; margin-left: auto;">
+                      <button id="modal-minus-1s" class="mc-bevel-btn" type="button" style="padding: 2px 6px; color: var(--text-error);">-1s</button>
+                      <button id="modal-minus-5c" class="mc-bevel-btn" type="button" style="padding: 2px 6px;">-5c</button>
+                      <button id="modal-plus-5c" class="mc-bevel-btn" type="button" style="padding: 2px 6px;">+5c</button>
+                      <button id="modal-plus-1s" class="mc-bevel-btn" type="button" style="padding: 2px 6px; color: var(--text-success);">+1s</button>
+                    </div>
+                  </div>
+
+                  <div id="modal-fee-box" class="modal-fee-box"></div>
+
+                  <div class="modal-footer">
+                    <button id="modal-back-btn" class="mc-bevel-btn" type="button">← Back</button>
+                    <button id="modal-submit-btn" class="mc-bevel-btn is-emerald" type="button">Submit Order</button>
                   </div>
                 </div>
               </div>
             </div>
 
-            <!-- Tab 2: Merchant's Bag -->
-            <div id="panel-sell" class="sim-panel" hidden>
-              <div class="bag-layout">
-                <div class="bag-grid-card">
-                  <div style="margin-bottom: 10px; font-size: 0.82rem; color: var(--text-secondary);">
-                    Click any tradeable item to list or instant-sell. Crimson frames mark soulbound deeds; Emerald frames direct you to Coin Exchange.
-                  </div>
-                  <div id="sim-bag-main" class="bag-grid"></div>
-                  <div class="bag-hotbar-divider"></div>
-                  <div id="sim-bag-hotbar" class="bag-grid"></div>
-                </div>
-                <div id="sim-bag-inspector" class="bag-inspector"></div>
-              </div>
-            </div>
-
-            <!-- Tab 3: Guild Ledgers -->
-            <div id="panel-ledgers" class="sim-panel" hidden>
-              <div class="ledger-subtabs">
-                <button id="ledger-sub-orders" class="ctrl-pill is-active" type="button" data-subtab="orders">Active Orders</button>
-                <button id="ledger-sub-vault" class="ctrl-pill" type="button" data-subtab="vault">Collection Vault</button>
-                <button id="ledger-sub-history" class="ctrl-pill" type="button" data-subtab="history">Trade History</button>
-              </div>
-              <div id="sim-ledgers-content"></div>
-            </div>
-
-            <!-- Tab 4: Coin Exchange -->
-            <div id="panel-exchange" class="sim-panel" hidden>
-              <div id="sim-exchange-strip" class="exchange-strip"></div>
-              <div class="exchange-grid">
-                <div class="exchange-card">
-                  <h4 class="c-emerald">DEPOSIT EMERALDS → PURSE</h4>
-                  <button id="ex-dep-1" class="btn btn-emerald btn-sm" type="button">Deposit 1 Emerald (+1s)</button>
-                  <button id="ex-dep-9" class="btn btn-emerald btn-sm" type="button">Deposit 1 Block (+9s)</button>
-                  <button id="ex-dep-64" class="btn btn-amber btn-sm" type="button">Deposit 64 Emeralds (+64s)</button>
-                  <button id="ex-dep-all" class="btn btn-amber btn-sm" type="button">Deposit All Pocket + Bag</button>
-                </div>
-                <div class="exchange-card">
-                  <h4 class="c-gold">WITHDRAW PURSE → EMERALDS</h4>
-                  <button id="ex-wd-1" class="btn btn-crimson btn-sm" type="button">Withdraw 1 Emerald (-1s)</button>
-                  <button id="ex-wd-9" class="btn btn-crimson btn-sm" type="button">Withdraw 1 Block (-9s)</button>
-                  <button id="ex-wd-64" class="btn btn-crimson btn-sm" type="button">Withdraw 64 Emeralds (-64s)</button>
-                  <button id="ex-wd-fill" class="btn btn-amber btn-sm" type="button">Fill Pocket to 999</button>
-                </div>
-              </div>
-            </div>
-
-            <!-- Trade Modal Overlay -->
-            <div id="sim-modal-backdrop" class="sim-modal-backdrop" hidden>
-              <div class="medieval-frame sim-modal" role="dialog" aria-modal="true" aria-labelledby="modal-item-title">
-                <div class="modal-header">
-                  <div>
-                    <strong id="modal-item-title" style="color: var(--text-title); font-size: 1rem;">Item Name</strong>
-                    <div id="modal-item-sub" style="font-size: 0.78rem; color: var(--text-secondary);"></div>
-                  </div>
-                  <div style="display: flex; gap: 6px;">
-                    <button id="modal-star-btn" class="btn btn-sm" type="button" aria-label="Toggle watchlist">☆</button>
-                    <button id="modal-close-btn" class="btn btn-crimson btn-sm" type="button">✕ Close</button>
-                  </div>
-                </div>
-
-                <div class="modal-mode-row">
-                  <button id="modal-mode-buy" class="ctrl-pill is-active" type="button">Buy / Place Bid</button>
-                  <button id="modal-mode-sell" class="ctrl-pill" type="button">Sell / Place Ask</button>
-                </div>
-
-                <div class="modal-depth-grid">
-                  <div class="depth-box">
-                    <div class="depth-title c-copper">Sell Listings (Asks)</div>
-                    <div id="modal-asks-list"></div>
-                  </div>
-                  <div class="depth-box">
-                    <div class="depth-title c-emerald">Buy Orders (Bids)</div>
-                    <div id="modal-bids-list"></div>
-                  </div>
-                </div>
-
-                <div class="modal-controls-row">
-                  <label for="modal-qty-input" style="font-size: 0.8rem; color: var(--text-secondary);">Qty:</label>
-                  <input id="modal-qty-input" class="modal-num-input" type="number" min="1" max="9999" value="1">
-                  <button class="ctrl-pill" type="button" data-qty="1">1</button>
-                  <button class="ctrl-pill" type="button" data-qty="16">16</button>
-                  <button class="ctrl-pill" type="button" data-qty="64">64</button>
-
-                  <label for="modal-price-input" style="font-size: 0.8rem; color: var(--text-secondary); margin-left: auto;">Unit (c):</label>
-                  <input id="modal-price-input" class="modal-num-input" type="number" min="1" value="100" style="width: 86px;">
-                  <button id="modal-minus-1s" class="ctrl-pill" type="button">-1s</button>
-                  <button id="modal-minus-5c" class="ctrl-pill" type="button">-5c</button>
-                  <button id="modal-plus-5c" class="ctrl-pill" type="button">+5c</button>
-                  <button id="modal-plus-1s" class="ctrl-pill" type="button">+1s</button>
-                </div>
-
-                <div id="modal-fee-box" class="modal-fee-box"></div>
-
-                <div class="modal-footer">
-                  <button id="modal-instant-btn" class="btn btn-amber btn-sm" type="button">Instant Action</button>
-                  <button id="modal-submit-btn" class="btn btn-emerald btn-sm" type="button">Submit Order</button>
-                </div>
-              </div>
-            </div>
-
-            <!-- In-GUI Toast Notification -->
+            <!-- In-GUI Toast Notification matching MarketplaceScreen.renderToast -->
             <div id="sim-toast" class="sim-toast" role="status" aria-live="polite" hidden></div>
           </div>
 
-          <div class="sim-footer">
-            <div class="emerald-pouch-pill">
-              <span>❇ Pocket Pouch:</span>
-              <span id="sim-pocket-hud">180 / 999</span>
-              <span id="sim-bag-hud" style="color: #55ffff; font-size: 0.76rem;">+45 in Bag</span>
-            </div>
-            <div style="display: flex; align-items: center; gap: 10px;">
-              <span style="font-size: 0.78rem; color: var(--text-muted);">5% Listing Fee (min 1c) · 10% Exchange Fee on Sale</span>
-              <button id="sim-reset-btn" class="btn btn-sm" type="button">Reset Demo</button>
-            </div>
+          <!-- Bottom In-Game Minecraft Hotbar + EmeraldPouchOverlay HUD -->
+          <div class="mc-gui mc-hud-dock">
+            <div id="mc-bottom-hotbar" class="mc-hotbar" aria-label="Minecraft Hotbar"></div>
+            <button id="sim-emerald-pouch" class="emerald-pouch-pill" type="button" title="Click: Drop 1 Emerald to Bag · Shift+Click: Drop 64">
+              <img class="mc-sprite mc-sprite-sm" src="assets/mc/emerald.png" alt="Emerald">
+              <span id="sim-pocket-hud">180</span>
+              <span id="sim-pouch-overflow" class="pouch-overflow-dot" title="Overflow emeralds in inventory"></span>
+            </button>
+          </div>
+
+          <div class="mc-gui sim-meta-bar">
+            <span>Tip: Click the Emerald Pouch HUD (`Z` in-game) to move 1 emerald to bag (`Shift+Click` = 64), or click any CategoryRail icon.</span>
+            <button id="sim-reset-btn" class="mc-bevel-btn" type="button">Reset Demo</button>
           </div>
         </div>
       </div>
