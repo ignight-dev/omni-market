@@ -1,0 +1,459 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Omni Marketplace — Guild Wars 2 Inspired MMO Trading Post for Minecraft NeoForge 1.21.1</title>
+  <meta name="description" content="Official showcase for Omni Marketplace (v1.0.0-beta.1): asynchronous order-book trading, SQLite WAL unified world economy, Imperial Banker vaults, and interactive UI preview for Minecraft NeoForge 1.21.1.">
+  <meta property="og:title" content="Omni Marketplace — MMO Trading Post for NeoForge 1.21.1">
+  <meta property="og:description" content="Order-book bids & asks, offline Collection Vaults, consumable Merchant Licenses, expandable Bank Vaults, and real-time Emerald Pouch HUD.">
+  <meta property="og:type" content="website">
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' fill='%23141318' stroke='%23d4af37' stroke-width='4'/%3E%3Cpath d='M32 10 L54 32 L32 54 L10 32 Z' fill='%231b5028' stroke='%23d4af37' stroke-width='3'/%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="site-header">
+    <div class="container nav-inner">
+      <a href="#top" class="brand">
+        <span class="brand-mark" aria-hidden="true">❖</span>
+        <span>OMNI MARKETPLACE</span>
+      </a>
+
+      <nav id="primary-nav" class="nav-links" aria-label="Primary navigation">
+        <a href="#simulator">UI Demo</a>
+        <a href="#guild-npcs">Guild NPCs</a>
+        <a href="#architecture">Multiplayer &amp; Tech</a>
+        <a href="#commands">Commands</a>
+        <a href="#download">Beta Release</a>
+      </nav>
+
+      <div class="nav-actions">
+        <a id="nav-github-link" class="btn btn-sm" href="https://github.com/ignight-dev/omni-market" target="_blank" rel="noopener noreferrer">GitHub</a>
+        <a id="nav-download-btn" class="btn btn-emerald btn-sm" href="https://github.com/ignight-dev/omni-market/releases/download/v1.0.0-beta.1/omni_marketplace-1.0.0-beta.1.jar">Download Beta</a>
+        <button id="mobile-menu-btn" class="menu-toggle" type="button" aria-expanded="false" aria-controls="primary-nav" aria-label="Toggle navigation">☰</button>
+      </div>
+    </div>
+  </header>
+
+  <main id="top">
+    <!-- Hero -->
+    <section class="hero">
+      <div class="container hero-grid">
+        <div>
+          <p class="hero-kicker">Minecraft 1.21.1 · NeoForge 21.1.117+ · v1.0.0-beta.1</p>
+          <h1>An Asynchronous MMO Order Book Inside Every World</h1>
+          <p class="hero-lead">
+            Inspired by the Guild Wars 2 Trading Post, Omni Marketplace replaces chunk-bound chest shops with instant price-time order matching, persistent offline Collection Vaults, soulbound Merchant Licenses, and a shared SQLite WAL world economy.
+          </p>
+
+          <div class="hero-cta">
+            <a id="hero-download-btn" class="btn btn-emerald" href="https://github.com/ignight-dev/omni-market/releases/download/v1.0.0-beta.1/omni_marketplace-1.0.0-beta.1.jar">
+              Download v1.0.0-beta.1 (.jar)
+            </a>
+            <a id="hero-demo-btn" class="btn btn-amber" href="#simulator">
+              Try Trading Post UI
+            </a>
+            <a id="hero-release-link" class="btn" href="https://github.com/ignight-dev/omni-market/releases/tag/v1.0.0-beta.1" target="_blank" rel="noopener noreferrer">
+              Release Notes
+            </a>
+          </div>
+
+          <div class="spec-strip">
+            <div class="spec-item">
+              <span class="spec-label">Persistence</span>
+              <span class="spec-value">SQLite WAL</span>
+            </div>
+            <div class="spec-item">
+              <span class="spec-label">Economy Tiers</span>
+              <span class="spec-value">
+                <span class="c-gold">1g</span> = <span class="c-silver">100s</span> = <span class="c-copper">10,000c</span>
+              </span>
+            </div>
+            <div class="spec-item">
+              <span class="spec-label">Verified Build</span>
+              <span class="spec-value c-emerald">32 / 32 Tests Pass</span>
+            </div>
+          </div>
+        </div>
+
+        <figure class="medieval-frame hero-visual">
+          <img src="assets/omni-market-hero.jpg" alt="Isometric obsidian-slate medieval voxel guild trading hall with emerald displays, lantern lighting, coin stacks, and storage chests.">
+          <figcaption class="hero-caption">
+            <span>Theme: <code class="mono">MarketTheme.java</code></span>
+            <span class="currency-legend">
+              <span class="c-gold">● Gold</span>
+              <span class="c-silver">● Silver</span>
+              <span class="c-copper">● Copper</span>
+              <span class="c-emerald">❇ Emerald</span>
+            </span>
+          </figcaption>
+        </figure>
+      </div>
+    </section>
+
+    <!-- Interactive Trading Post UI Demo -->
+    <section id="simulator" class="section section-alt">
+      <div class="container">
+        <div class="section-head">
+          <h2>Interactive Trading Post Preview</h2>
+          <div class="medieval-divider"><span>❖</span></div>
+          <p>
+            Explore the actual 4-tab GUI workflow rendered with the mod's hammered-iron, antique-gold, emerald-seal, and vellum color tokens. Click any item to test order-book matching and GW2 fee math.
+          </p>
+        </div>
+
+        <div id="market-simulator" class="medieval-frame sim-shell">
+          <div class="sim-topbar">
+            <div class="sim-title-group">
+              <span class="sim-title">❖ GLOBAL TRADING POST</span>
+              <span id="sim-license-pill" class="sim-license-status">✔ LICENSED MERCHANT</span>
+            </div>
+            <div class="sim-wallets">
+              <div class="sim-wallet-chip">
+                <span style="color: var(--text-muted)">Purse:</span>
+                <span id="sim-purse-display"></span>
+              </div>
+              <div class="sim-wallet-chip">
+                <span style="color: var(--text-muted)">Vault:</span>
+                <span id="sim-vault-summary" class="c-gold"></span>
+              </div>
+            </div>
+          </div>
+
+          <div class="sim-tabs" role="tablist" aria-label="Trading Post tabs">
+            <button id="sim-tab-browse" class="sim-tab is-active" type="button" role="tab" aria-selected="true" data-tab="browse">⚔ Market Catalog</button>
+            <button id="sim-tab-sell" class="sim-tab" type="button" role="tab" aria-selected="false" data-tab="sell">✦ Merchant's Bag</button>
+            <button id="sim-tab-ledgers" class="sim-tab" type="button" role="tab" aria-selected="false" data-tab="ledgers">❖ Guild Ledgers</button>
+            <button id="sim-tab-exchange" class="sim-tab" type="button" role="tab" aria-selected="false" data-tab="exchange">⚖ Coin Exchange</button>
+          </div>
+
+          <div class="sim-body">
+            <!-- Tab 1: Market Catalog -->
+            <div id="panel-browse" class="sim-panel">
+              <div class="catalog-layout">
+                <aside class="cat-rail" aria-label="Catalog categories">
+                  <button class="cat-btn is-active" type="button" data-cat="all">All Items</button>
+                  <button class="cat-btn" type="button" data-cat="watchlist">★ Watchlist</button>
+                  <div class="cat-divider"></div>
+                  <button class="cat-btn" type="button" data-cat="materials">Materials</button>
+                  <button class="cat-btn" type="button" data-cat="tools">Tools &amp; Gear</button>
+                  <button class="cat-btn" type="button" data-cat="food">Consumables</button>
+                  <button class="cat-btn" type="button" data-cat="blocks">Blocks</button>
+                </aside>
+
+                <div class="catalog-main">
+                  <div class="catalog-controls">
+                    <div class="search-wrap">
+                      <input id="sim-search-input" class="sim-input" type="text" placeholder="Search items or mod ID (e.g. diamond, minecraft)...">
+                      <button id="sim-search-clear" class="search-clear" type="button" aria-label="Clear search">✕</button>
+                    </div>
+                    <button id="sim-active-toggle" class="ctrl-pill" type="button">Active Only: OFF</button>
+                    <button id="sim-sort-btn" class="ctrl-pill" type="button">Sort: Activity</button>
+                  </div>
+
+                  <div class="catalog-table-wrap">
+                    <table class="catalog-table">
+                      <thead>
+                        <tr>
+                          <th>Item</th>
+                          <th>Lowest Ask</th>
+                          <th>Highest Bid</th>
+                          <th>Supply</th>
+                          <th style="text-align: right;">Action</th>
+                        </tr>
+                      </thead>
+                      <tbody id="sim-catalog-tbody"></tbody>
+                    </table>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Tab 2: Merchant's Bag -->
+            <div id="panel-sell" class="sim-panel" hidden>
+              <div class="bag-layout">
+                <div class="bag-grid-card">
+                  <div style="margin-bottom: 10px; font-size: 0.82rem; color: var(--text-secondary);">
+                    Click any tradeable item to list or instant-sell. Crimson frames mark soulbound deeds; Emerald frames direct you to Coin Exchange.
+                  </div>
+                  <div id="sim-bag-main" class="bag-grid"></div>
+                  <div class="bag-hotbar-divider"></div>
+                  <div id="sim-bag-hotbar" class="bag-grid"></div>
+                </div>
+                <div id="sim-bag-inspector" class="bag-inspector"></div>
+              </div>
+            </div>
+
+            <!-- Tab 3: Guild Ledgers -->
+            <div id="panel-ledgers" class="sim-panel" hidden>
+              <div class="ledger-subtabs">
+                <button id="ledger-sub-orders" class="ctrl-pill is-active" type="button" data-subtab="orders">Active Orders</button>
+                <button id="ledger-sub-vault" class="ctrl-pill" type="button" data-subtab="vault">Collection Vault</button>
+                <button id="ledger-sub-history" class="ctrl-pill" type="button" data-subtab="history">Trade History</button>
+              </div>
+              <div id="sim-ledgers-content"></div>
+            </div>
+
+            <!-- Tab 4: Coin Exchange -->
+            <div id="panel-exchange" class="sim-panel" hidden>
+              <div id="sim-exchange-strip" class="exchange-strip"></div>
+              <div class="exchange-grid">
+                <div class="exchange-card">
+                  <h4 class="c-emerald">DEPOSIT EMERALDS → PURSE</h4>
+                  <button id="ex-dep-1" class="btn btn-emerald btn-sm" type="button">Deposit 1 Emerald (+1s)</button>
+                  <button id="ex-dep-9" class="btn btn-emerald btn-sm" type="button">Deposit 1 Block (+9s)</button>
+                  <button id="ex-dep-64" class="btn btn-amber btn-sm" type="button">Deposit 64 Emeralds (+64s)</button>
+                  <button id="ex-dep-all" class="btn btn-amber btn-sm" type="button">Deposit All Pocket + Bag</button>
+                </div>
+                <div class="exchange-card">
+                  <h4 class="c-gold">WITHDRAW PURSE → EMERALDS</h4>
+                  <button id="ex-wd-1" class="btn btn-crimson btn-sm" type="button">Withdraw 1 Emerald (-1s)</button>
+                  <button id="ex-wd-9" class="btn btn-crimson btn-sm" type="button">Withdraw 1 Block (-9s)</button>
+                  <button id="ex-wd-64" class="btn btn-crimson btn-sm" type="button">Withdraw 64 Emeralds (-64s)</button>
+                  <button id="ex-wd-fill" class="btn btn-amber btn-sm" type="button">Fill Pocket to 999</button>
+                </div>
+              </div>
+            </div>
+
+            <!-- Trade Modal Overlay -->
+            <div id="sim-modal-backdrop" class="sim-modal-backdrop" hidden>
+              <div class="medieval-frame sim-modal" role="dialog" aria-modal="true" aria-labelledby="modal-item-title">
+                <div class="modal-header">
+                  <div>
+                    <strong id="modal-item-title" style="color: var(--text-title); font-size: 1rem;">Item Name</strong>
+                    <div id="modal-item-sub" style="font-size: 0.78rem; color: var(--text-secondary);"></div>
+                  </div>
+                  <div style="display: flex; gap: 6px;">
+                    <button id="modal-star-btn" class="btn btn-sm" type="button" aria-label="Toggle watchlist">☆</button>
+                    <button id="modal-close-btn" class="btn btn-crimson btn-sm" type="button">✕ Close</button>
+                  </div>
+                </div>
+
+                <div class="modal-mode-row">
+                  <button id="modal-mode-buy" class="ctrl-pill is-active" type="button">Buy / Place Bid</button>
+                  <button id="modal-mode-sell" class="ctrl-pill" type="button">Sell / Place Ask</button>
+                </div>
+
+                <div class="modal-depth-grid">
+                  <div class="depth-box">
+                    <div class="depth-title c-copper">Sell Listings (Asks)</div>
+                    <div id="modal-asks-list"></div>
+                  </div>
+                  <div class="depth-box">
+                    <div class="depth-title c-emerald">Buy Orders (Bids)</div>
+                    <div id="modal-bids-list"></div>
+                  </div>
+                </div>
+
+                <div class="modal-controls-row">
+                  <label for="modal-qty-input" style="font-size: 0.8rem; color: var(--text-secondary);">Qty:</label>
+                  <input id="modal-qty-input" class="modal-num-input" type="number" min="1" max="9999" value="1">
+                  <button class="ctrl-pill" type="button" data-qty="1">1</button>
+                  <button class="ctrl-pill" type="button" data-qty="16">16</button>
+                  <button class="ctrl-pill" type="button" data-qty="64">64</button>
+
+                  <label for="modal-price-input" style="font-size: 0.8rem; color: var(--text-secondary); margin-left: auto;">Unit (c):</label>
+                  <input id="modal-price-input" class="modal-num-input" type="number" min="1" value="100" style="width: 86px;">
+                  <button id="modal-minus-1s" class="ctrl-pill" type="button">-1s</button>
+                  <button id="modal-minus-5c" class="ctrl-pill" type="button">-5c</button>
+                  <button id="modal-plus-5c" class="ctrl-pill" type="button">+5c</button>
+                  <button id="modal-plus-1s" class="ctrl-pill" type="button">+1s</button>
+                </div>
+
+                <div id="modal-fee-box" class="modal-fee-box"></div>
+
+                <div class="modal-footer">
+                  <button id="modal-instant-btn" class="btn btn-amber btn-sm" type="button">Instant Action</button>
+                  <button id="modal-submit-btn" class="btn btn-emerald btn-sm" type="button">Submit Order</button>
+                </div>
+              </div>
+            </div>
+
+            <!-- In-GUI Toast Notification -->
+            <div id="sim-toast" class="sim-toast" role="status" aria-live="polite" hidden></div>
+          </div>
+
+          <div class="sim-footer">
+            <div class="emerald-pouch-pill">
+              <span>❇ Pocket Pouch:</span>
+              <span id="sim-pocket-hud">180 / 999</span>
+              <span id="sim-bag-hud" style="color: #55ffff; font-size: 0.76rem;">+45 in Bag</span>
+            </div>
+            <div style="display: flex; align-items: center; gap: 10px;">
+              <span style="font-size: 0.78rem; color: var(--text-muted);">5% Listing Fee (min 1c) · 10% Exchange Fee on Sale</span>
+              <button id="sim-reset-btn" class="btn btn-sm" type="button">Reset Demo</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Guild NPCs & Systems -->
+    <section id="guild-npcs" class="section">
+      <div class="container">
+        <div class="section-head">
+          <h2>Three Guild NPCs &amp; Progression</h2>
+          <div class="medieval-divider"><span>❖</span></div>
+          <p>
+            To protect survival pacing and multiplayer immersion, remote market commands enforce NPC proximity unless bypassed by an Operator. Players progress through three dedicated guild stewards.
+          </p>
+        </div>
+
+        <div class="npc-grid">
+          <article class="medieval-card npc-card">
+            <span class="npc-tag">Order Book &amp; Delivery</span>
+            <h3>Trading Post Merchant</h3>
+            <p>
+              Provides full access to the Market Catalog, Merchant's Bag, Guild Ledgers, and 0%-fee Coin Exchange. Summonable in the wild for 10 minutes with a Trader's Dispatch Book.
+            </p>
+            <ul class="npc-list">
+              <li><span>Catalog Sort Modes</span><span>6 Built-In</span></li>
+              <li><span>Watchlist Persistence</span><span>SQLite Synced</span></li>
+              <li><span>Field Dispatch Duration</span><span>10 Minutes</span></li>
+            </ul>
+          </article>
+
+          <article class="medieval-card npc-card">
+            <span class="npc-tag">Royal Charter Registry</span>
+            <h3>Grand Merchant Master</h3>
+            <p>
+              Issues soulbound Imperial Merchant Licenses, Trader's Dispatch Books, and permanent Bank Vault expansions. Includes direct one-click deed activation if carrying a deed.
+            </p>
+            <ul class="npc-list">
+              <li><span>Imperial Merchant License</span><span>576 Emeralds</span></li>
+              <li><span>Trader's Dispatch Book</span><span>200 Emeralds</span></li>
+              <li><span>Bank Vault Rows 3–6</span><span>300–999 ❇</span></li>
+            </ul>
+          </article>
+
+          <article class="medieval-card npc-card">
+            <span class="npc-tag">Storage &amp; Reserve</span>
+            <h3>Imperial Banker</h3>
+            <p>
+              Hosts an expandable 18-to-54-slot Personal Bank Vault alongside a Vault Services sidebar with direct Emerald Reserve controls and a 5-second armed two-step incinerator.
+            </p>
+            <ul class="npc-list">
+              <li><span>Vault Slot Capacity</span><span>18 → 54 Slots</span></li>
+              <li><span>Emerald Reserve Cap</span><span>9,999,999 ❇</span></li>
+              <li><span>Incinerator Protection</span><span>2-Step + Soulbound</span></li>
+            </ul>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- Architecture, Multiplayer & Commands -->
+    <section id="architecture" class="section section-alt">
+      <div class="container">
+        <div class="section-head">
+          <h2>Unified World Economy &amp; Server Hardening</h2>
+          <div class="medieval-divider"><span>❖</span></div>
+          <p>
+            Built around an authoritative host SQLite WAL engine so dedicated servers and LAN worlds share one synchronized marketplace out of the box.
+          </p>
+        </div>
+
+        <div class="arch-grid">
+          <article class="medieval-card arch-card">
+            <h3>Automatic LAN &amp; Server Database Sync</h3>
+            <p>
+              The logical server initializes a single <code class="mono">&lt;world&gt;/data/omni_marketplace.db</code> in SQLite WAL mode on startup. Connected clients never access SQLite directly—all listings, bids, bank rows, and emerald counters sync via NeoForge C2S/S2C payloads inside atomic <code class="mono">ReentrantLock</code> transactions.
+            </p>
+            <pre class="code-block">{
+  "// Note": "config/omni_marketplace.json",
+  "webhookUrl": "",
+  "enableDiscordWebhook": false,
+  "enableInGameBroadcasts": true,
+  "minBroadcastValueCopper": 10000,
+  "serverName": "Imperial Realm"
+}</pre>
+          </article>
+
+          <article id="commands" class="medieval-card arch-card">
+            <h3>Commands Reference</h3>
+            <p>
+              Aliases <code class="mono">/market</code>, <code class="mono">/marketplace</code>, <code class="mono">/tradingpost</code>, and <code class="mono">/omni market</code> share the same command tree.
+            </p>
+            <div class="cmd-switch">
+              <button id="cmd-tab-player" class="ctrl-pill is-active" type="button">Player Commands</button>
+              <button id="cmd-tab-admin" class="ctrl-pill" type="button">Admin Commands (OP 2+)</button>
+            </div>
+            <table id="cmd-table-player" class="cmd-table">
+              <tbody>
+                <tr><td>/market</td><td>Display purse copper and Collection Vault totals.</td></tr>
+                <tr><td>/market open</td><td>Open Trading Post GUI (near merchant or OP).</td></tr>
+                <tr><td>/market vault</td><td>Claim pending vault items and coins (alias: <code class="mono">claim</code>).</td></tr>
+                <tr><td><kbd>Z</kbd></td><td>Drop 1 physical emerald from Pocket Counter (<code class="mono">Shift+Click</code> HUD drops 64).</td></tr>
+              </tbody>
+            </table>
+            <table id="cmd-table-admin" class="cmd-table" hidden>
+              <tbody>
+                <tr><td>/market admin spawn &lt;type&gt;</td><td>Spawn <code class="mono">merchant</code>, <code class="mono">master</code>, or <code class="mono">banker</code> NPC.</td></tr>
+                <tr><td>/market admin open</td><td>Force-open the Trading Post GUI remotely.</td></tr>
+                <tr><td>/market admin give &lt;p&gt; [n]</td><td>Grant 1–64 Trader's Dispatch Books.</td></tr>
+                <tr><td>/market admin give_license [p]</td><td>Grant a soulbound Imperial Merchant License deed.</td></tr>
+                <tr><td>/market admin reset_license ...</td><td>Revoke by <code class="mono">all</code>, <code class="mono">&lt;player&gt;</code>, or offline <code class="mono">name &lt;user&gt;</code>.</td></tr>
+              </tbody>
+            </table>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- Download & Verification -->
+    <section id="download" class="section">
+      <div class="container">
+        <div class="medieval-frame release-panel">
+          <div>
+            <p class="hero-kicker">Official Developer Beta · v1.0.0-beta.1</p>
+            <h2>Download &amp; Verify Build</h2>
+            <p>
+              Install the compiled mod JAR on both the server/host and connecting NeoForge 1.21.1 clients. <code class="mono">sqlite-jdbc-3.46.1.0</code> is bundled inside the mod via Jar-in-Jar.
+            </p>
+            <div class="sha-row">
+              <span style="font-size: 0.76rem; color: var(--gold-rivet); font-weight: 700;">SHA-256:</span>
+              <code id="sha256-value" class="sha-text">ad656172cd05e70a857014b66a1e77c8b86e2a52e428be805adc51b1c0a61db4</code>
+              <button id="copy-sha-btn" class="btn btn-sm" type="button">Copy</button>
+            </div>
+            <div style="display: flex; flex-wrap: wrap; gap: 10px;">
+              <a id="footer-download-jar" class="btn btn-emerald" href="https://github.com/ignight-dev/omni-market/releases/download/v1.0.0-beta.1/omni_marketplace-1.0.0-beta.1.jar">
+                Download omni_marketplace-1.0.0-beta.1.jar (14 MB)
+              </a>
+              <a id="footer-download-sha" class="btn" href="https://github.com/ignight-dev/omni-market/releases/download/v1.0.0-beta.1/omni_marketplace-1.0.0-beta.1.jar.sha256">
+                .sha256 File
+              </a>
+            </div>
+          </div>
+
+          <div class="install-steps">
+            <h3>Quick Setup &amp; Build From Source</h3>
+            <ol>
+              <li>Install <strong>Minecraft 1.21.1</strong> with <strong>NeoForge 21.1.117+</strong> (Java 21+).</li>
+              <li>Drop <code class="mono">omni_marketplace-1.0.0-beta.1.jar</code> into <code class="mono">mods/</code> on both client and server.</li>
+              <li>Use <code class="mono">/market admin spawn merchant|master|banker</code> to place guild NPCs.</li>
+              <li>Build yourself anytime: <code class="mono">./gradlew clean test build --no-daemon</code>.</li>
+            </ol>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <div>❖ Omni Marketplace · MIT License · Minecraft NeoForge 1.21.1</div>
+      <div class="footer-links">
+        <a href="https://github.com/ignight-dev/omni-market" target="_blank" rel="noopener noreferrer">Repository</a>
+        <a href="https://github.com/ignight-dev/omni-market/releases/tag/v1.0.0-beta.1" target="_blank" rel="noopener noreferrer">Beta Release</a>
+        <a href="https://github.com/ignight-dev/omni-market/blob/main/README.md" target="_blank" rel="noopener noreferrer">README</a>
+        <a href="https://github.com/ignight-dev/omni-market/blob/main/SECURITY.md" target="_blank" rel="noopener noreferrer">Security Policy</a>
+      </div>
+    </div>
+  </footer>
+
+  <script src="app.js"></script>
+</body>
+</html>
